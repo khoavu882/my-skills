@@ -1,0 +1,35 @@
+{
+  "skill_name": "quarkus-rest-service",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add a new endpoint to this Quarkus service: GET /internal/v1/items/{ownerId} that returns the owner's items. Follow the repo's conventions — resource, use case, repository, validation, error handling, i18n.",
+      "expected_output": "A thin resource (binds via @Valid @BeanParam path record with @Positive(message = key), calls one use case, maps, returns), a use case whose get* throws EntityNotFoundException(ErrorsEnum.OWNER_NOT_FOUND, ownerId) while the port only find*s, a typed query and adapter returning Optional/List, an ErrorsEnum entry plus messages in every error bundle, a validation key in every validation bundle, an injected MapStruct mapper, and tests of status/key/path/localized message. In the repo's stack (imperative or reactive).",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Write the error handler for a new Quarkus service built from an older reactive Quarkus REST boilerplate. Show the ErrorsEnum catalogue, the ServiceException hierarchy, the exception mappers, the ErrorResponses envelope, and the i18n bundles — in its reactive shape.",
+      "expected_output": "ErrorsEnum implementing AppError (entity.action keys, no status, no text); abstract ServiceException(AppError, cause, args) with one kind per status and an unknown kind answering 500, not 400; args in the constructor, no withLocale/withArgs; one ErrorResponses builder localizing from the request language with a key fallback; thin mappers including ConstraintViolation, MismatchedInput, WebApplication and Throwable; errorId from the trace, not a caller header; 5xx logged sanitized at ERROR, 4xx at WARN; bundles default/en/vi with positional args. Reactive: CompositeException unwrapped and delegated to the same table, Uni kept end to end; it names the boilerplate gaps it does not copy (bare 404/405 bodies, 500 for a database outage, a rollback's message on the wire, a bundle gap answered as 400, upstream text passed through, getLanguage() used as the response language).",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "I need to validate a new request DTO in this Quarkus service: a required record code (max 64 chars) and a origin enum (WEB or BATCH). Show the DTO, the custom validators, the MapStruct mapper, and the resource method.",
+      "expected_output": "A record DTO with @RequiredText(max = 64, message = KEY) and @NotNull + @ValidEnumValue(message = KEY); keys <entity>.<field>.invalid in every validation bundle with only {max}-style placeholders; the null-tolerant enum validator building its set in initialize; the AppMessageInterpolator bean; a CDI-injected MapStruct mapper on the shared config; a thin resource method with @Valid @NotNull(message = REQUEST_BODY_INVALID) body; the 400 body shape with path/key/message and no rejected value; tests for null, blank, 64/65 chars and an invalid enum.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "In this Quarkus service, cancelling an order should fail if the order does not exist, belongs to another customer, is already cancelled, or if the row lock times out. Implement the service method and say which exception each case throws.",
+      "expected_output": "Port findAndLock* returns Optional and wraps the lock in PersistenceFailures.locking; the service getAndLock*s: absent or another customer's → EntityNotFoundException order.not_found (404, same key for both); already cancelled → EntityConflictException order.already_cancelled (409) or an idempotent success if the contract says so; lock timeout → RowLockTimeoutException translated to ServiceUnavailableException system.lock_timeout (503). New keys in every bundle, unit tests per branch.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "This Quarkus service answers a mobile app in a legacy envelope with one int code per field, first invalid field wins. Its mappers parse JsonNode bodies by hand and its exception mapper hard-codes 'Invalid request'. Bring its validation and error handling onto this pattern without changing the app wire.",
+      "expected_output": "Starts by freezing the wire: characterization tests per route, green on the old code (each field's code for absent, JSON null, wrong type, boundary; two bad fields answer the first one's code; missing body; non-object body; unknown and malformed lenient members), asserting status and the envelope's code/readableCode/success. Adds quarkus-hibernate-validator if missing. Replaces the hand parsers with typed request records whose type-sensitive components are JsonNode, validated by small null-tolerant constraints (@WholeNumber(min), @Text(max), @EnumName(enumClass), @UuidText) with @Present for required members, noting that an absent member is Java null and JSON null is NullNode so @NotNull alone is not enough; one marker group per field in contract order in @GroupSequence on the record ending with the record class, so validation stops at the first failing group; @GroupSequenceProvider with DefaultGroupSequenceProvider for conditional rules; lenient members converted in the mapper; the absent body validated as an empty record through the injected Validator, throwing ConstraintViolationException. Field keys become validation keys <entity>.<field>.invalid in the validation bundles with the same key strings. Error side: catalogue and bundles, ErrorResponses, thin mappers that always return the platform body (5xx included), a Throwable catch-all, no hard-coded 'Invalid request'. The legacy envelope stays as one response filter that runs last and reads the platform body: errors[0].key looked up in a code table keyed by key string (validation and catalogue keys), an unknown key passed as null so the status family decides, the message copied only for 4xx, bare statuses and refusals handled in the filter and tested. Finishes by re-running the frozen tests unchanged and listing behavior frozen as-is for the owner.",
+      "files": []
+    }
+  ]
+}
