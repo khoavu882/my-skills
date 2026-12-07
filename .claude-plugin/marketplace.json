@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "my-skills",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "source": "./",
       "description": "A personal collection of agent skills for engineering work.",
       "homepage": "https://github.com/khoavu882/my-skills",
