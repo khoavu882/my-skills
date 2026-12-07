@@ -5,6 +5,13 @@ All notable changes are listed here. The version is the same in every manifest
 `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`); `node scripts/validate.mjs`
 fails when they differ or when the current version has no heading below.
 
+## 0.3.0
+
+- Added the `system-design` skill: pick the starting point apart from the architecture style, split a domain into bounded contexts, compare options, test the facts a design stands on and record the decision.
+- Added the `system-diagrams` skill: choose, draw and check system diagrams as code (PlantUML, Mermaid, Structurizr DSL, D2).
+- Added the `repo-guardrails` skill: turn repeated mistakes into checks that fail fast, proven on a real past mistake.
+- `quarkus-rest-service`: a documentation fix round after a trial (transaction, self-call, violation path, request context, client status and validation wording; added driver, logging and CDI notes).
+
 ## 0.2.0
 
 - `quarkus-rest-service`: new references for configuration, messaging and jobs, cache, outbound clients, and testing and build.
