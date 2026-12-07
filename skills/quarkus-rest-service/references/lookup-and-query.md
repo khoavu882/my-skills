@@ -82,7 +82,7 @@ public class OrderJpaRepository implements OrderRepository {
 ## Transactions (imperative)
 
 - Write and locking adapters are `@Transactional(MANDATORY)`, so a write outside a transaction fails loudly. Read adapters are `SUPPORTS` or carry no annotation: `MANDATORY` on a read fails with a `TransactionalException` wrapping `TransactionRequiredException` (a 500) when a read-only use case opens no transaction.
-- The entry use case opens no transaction (`NEVER` where no caller may wrap it).
+- The entry use case opens no transaction (`NEVER` where no caller may wrap it), because no transaction stays open across a call that leaves the process (an outbound call, a broker send): the connection would wait on the network. A use case that makes no such call may open one `REQUIRED` transaction instead.
 - Outbound calls run before the write (inputs) or after commit (events, cache eviction).
 - Each write is a `REQUIRES_NEW` method on its own bean: the transaction boundary is then one named method that tests can call directly.
 - A unique-key race is retried once in a new transaction.
@@ -113,7 +113,7 @@ public class PlaceOrderWrite {
 
 - State the primary datasource's isolation level in configuration (see the datasource config reference of the project's version) and check locking reads against that level; snapshot and gap-lock behaviour differ between levels.
 - MySQL has no `FOR UPDATE WAIT n`: set the lock wait as a driver session variable.
-- Set a socket timeout; a JDBC driver can wait forever by default.
+- Set a socket timeout and a connect timeout; a JDBC driver can wait forever by default. The parameter names are driver specific. MySQL Connector/J and MariaDB Connector/J both take `connectTimeout` and `socketTimeout` in milliseconds on the JDBC URL; the defaults are 0 (no timeout) for MySQL and 30 000 for the MariaDB `connectTimeout`. Check the driver's documentation for any other.
 - A state move can be one guarded UPDATE (`... WHERE id = :id AND status = :from`) that returns the rows changed: 1 means applied, 0 means refused.
 - A counter moves by `SET n = n + 1 WHERE n < :limit`.
 - Write down the lock order for transactions that lock several rows, and keep to it.
@@ -142,7 +142,7 @@ SELECT * FROM customer_order WHERE id = :id AND status = 'PENDING' FOR UPDATE SK
 
 - Migrations own the schema. Set `quarkus.hibernate-orm.schema-management.strategy=none` in every packaged profile. The strategy defaults to `none`, but Dev Services switches it to `drop-and-create` when no schema-managing extension is present. The key is named differently in older Quarkus releases: read the project's config reference.
 - Migrate at start only in dev and test. With a replica, Flyway runs on the primary only (`quarkus.flyway.<datasource>.migrate-at-start`). Tests validate the mapping against the migrated schema.
-- Set `quarkus.datasource[.<name>].jdbc.max-size` for each datasource (default 50), so that pods times max-size stays within the database or proxy limit.
+- Set `quarkus.datasource[.<name>].jdbc.max-size` for each datasource (default 50) from a budget: max-size times datasources times pods, at the largest scale, must stay under the database's or proxy's connection limit, with room for other clients and for a rolling deploy.
 - Turn on connection leak detection in dev and test (`leak-detection-interval`).
 - Leave `validate-on-borrow` off, as the Quarkus guide advises, and rely on idle validation, unless a failover test shows failed requests; then enable it for that datasource only.
 - When the pool is full while the database is idle, look for threads holding connections without running SQL (outbound calls inside a transaction). With virtual threads, the pool becomes the bottleneck.

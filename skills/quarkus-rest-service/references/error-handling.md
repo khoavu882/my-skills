@@ -180,8 +180,13 @@ public class ErrorResponses {
 
     private final RequestTraceContext trace;
     private final LanguageContext language;
+    private final MeterRegistry meters;
 
-    ErrorResponses(RequestTraceContext trace, LanguageContext language) { this.trace = trace; this.language = language; }
+    ErrorResponses(RequestTraceContext trace, LanguageContext language, MeterRegistry meters) {
+        this.trace = trace;
+        this.language = language;
+        this.meters = meters;
+    }
 
     public Response of(int status, AppError error, Throwable cause) { return of(status, null, error, cause); }
 
@@ -198,6 +203,10 @@ public class ErrorResponses {
             LOG.errorf(SanitizedCause.of(cause), LINE, errorId, status, keys, LoggedValues.args(args), LoggedValues.causes(cause));
         } else {
             LOG.warnf(LINE, errorId, status, keys, LoggedValues.args(args), LoggedValues.causes(cause));
+            if (status == 502 || status == 503) {
+                // name and tags are fixed sets (status, catalogue key): never an id, a message or an arg
+                keys.forEach(key -> meters.counter("app.errors.upstream", "status", String.valueOf(status), "key", key).increment());
+            }
         }
         return Response.status(status).type(MediaType.APPLICATION_JSON_TYPE)
                 .entity(new ErrorResponse(errorId, errors)).build();
@@ -239,7 +248,7 @@ Each mapper is thin, with constructor injection, and only picks status, path and
 | `ConstraintViolationExceptionMapper` | `jakarta.validation.ConstraintViolationException` | 400, one entry per violation (validation reference, section 6) |
 | `MismatchedInputExceptionMapper` | Jackson `MismatchedInputException` | 400 `system.bad_request`, `path` = innermost field name, value never repeated |
 | `WebApplicationExceptionMapper` | `WebApplicationException` | the REST layer's own status in the platform body; 401/403/404 → `system.*`, other 4xx → `system.bad_request`, 5xx → `system.internal_server_error` |
-| `JdbcConnectionExceptionMapper` | Hibernate `org.hibernate.exception.JDBCConnectionException` | 503 `system.database_unavailable` (sketch below) |
+| `JdbcConnectionExceptionMapper` | Hibernate `org.hibernate.exception.JDBCConnectionException`, which can arrive wrapped: match it by walking the cause chain (in the catch-all mapper or a helper), not by the mapper's declared type | 503 `system.database_unavailable` (sketch below) |
 | `RollbackExceptionMapper` | `jakarta.transaction.RollbackException` | the mapped answer of the first `ServiceException`/`DomainException` in its cause chain, else 500 `system.internal_server_error`; never its message (sketch below) |
 | `ErrorsHandler` | `Throwable` | 500 `system.internal_server_error`, cause logged sanitized |
 
@@ -314,7 +323,7 @@ How each infrastructure case is answered:
 
 | Case | Answer | Why |
 |---|---|---|
-| Database connection failure | 503 `system.database_unavailable` | The caller can retry; 500 would say the service is broken. |
+| Database connection failure | 503 `system.database_unavailable` | The caller can retry; 500 would say the service is broken. Hibernate may convert failures into Jakarta Persistence exceptions, and a commit failure can come wrapped in `RollbackException`, so the sketch's mapper alone can miss it: test the wrapped case and find the cause by walking the chain. |
 | JTA `RollbackException` at commit | the cause's own answer, else 500 without its message | Its message names the transaction internals. Jakarta REST uses at most one exception mapper per request (spec 3.1, section 6.7.1), so a mapper cannot rethrow the cause to another mapper; resolve the cause inside it. Whether the commit failure reaches the mapper as `RollbackException` or wrapped depends on where the transaction ends; a test that forces a rollback shows it. |
 | A bundle gap (`MissingResourceException`) | never reaches a mapper | Every lookup on the error path falls back to the key (sections 5 and 7). No mapper for it. |
 | Unknown path 404, wrong method 405, unsupported media type 415 | `WebApplicationExceptionMapper`, status kept, platform body | Jakarta REST raises `NotFoundException`, `NotAllowedException`, `NotSupportedException`, all `WebApplicationException`s, when matching finds no resource, method or media type (spec 3.1, "Request Matching"). One mapper keeps the envelope for all of them. |
@@ -352,9 +361,11 @@ system.database_unavailable=The service is temporarily unavailable. Please retry
 - Put `errorId`, `status` and `keys` in the MDC for the error line, and the fallback trace id only when no span is current. In JSON logs the MDC sits under `mdc` unless `quarkus.log.console.json.mdc.flat-fields=true`; match the field name the log pipeline indexes.
 - A caller's correlation id may be an MDC field but never the `errorId`. Cut it to a fixed length, replace characters outside a safe set, set it in a pre-matching filter and remove it in a response filter. Quarkus keeps the MDC in the request's duplicated context, so worker-thread lines carry it.
 - Outside the error builder, adapters and jobs never log `e.getMessage()` or a full exception. Log the exception class and a reason code, because driver and client messages carry values.
+- Hibernate logs the driver's message of a failed statement itself: `org.hibernate.orm.jdbc.error` at WARN from Hibernate ORM 7.0 on (the category is `org.hibernate.engine.jdbc.spi.SqlExceptionHelper` at ERROR in 6.6; check the project's version). Driver text can hold values, so set that category to ERROR or `OFF` in configuration (`quarkus.log.category."org.hibernate.orm.jdbc.error".level`).
 - A response filter that rewrites an already-logged error to another status logs the rewrite.
 - Spans record the exception type only, never its message, and a test fails if an upgrade starts recording messages. A 4xx leaves the span unmarked; spans the service opens set error status from the same `status(kind)` table. Span attributes and MDC values carry no personal data, and no user ids.
-- Set the trace sampler explicitly per profile; error lines carry the trace id whatever the sampling. As of Quarkus 4 the default ratio is 10% in production (100% in dev and test); earlier versions default to 100%. `quarkus.otel.traces.sampler` is a build-time property and its `.arg` is a runtime one.
+- The OpenTelemetry Java SDK has no public stable switch for this. The `exception.*` attributes come from an `ExceptionAttributeResolver` (`io.opentelemetry.sdk.common.internal`), set on the `SdkTracerProviderBuilder` only through `io.opentelemetry.sdk.trace.internal.SdkTracerProviderUtil.setExceptionAttributeResolver`, a class its Javadoc calls internal, experimental and unstable. Use it from the place that customises the SDK tracer provider only if the test above guards it, and re-check it on every SDK upgrade.
+- Set the trace sampler explicitly per profile; error lines carry the trace id whatever the sampling. As of Quarkus 4 the default ratio is 10% in production (100% in dev and test). In Quarkus 3.x the sampler defaults to `parentbased_always_on` (ratio 1.0, so every trace) unless set, in every profile. `quarkus.otel.traces.sampler` is a build-time property and its `.arg` is a runtime one.
 - Read the trace id only through one trace helper that checks `SpanContext.isValid()`: an invalid span's trace id is all zeros and must never be stored.
 - Request data (language, trace) lives in request-scoped beans or the duplicated context, never in a bare `ThreadLocal`: thread locals are not propagated to `@RunOnVirtualThread` methods.
 - The wire gets the key and the bundle message. Never `exception.getMessage()` of a library exception, a stack trace, a SQL state, or a dependency's own error text.
@@ -377,6 +388,8 @@ Sketch of the filter (`EnvelopeAdapter`, `Selection`, `AppReply`, `AppWire` stan
 
 ```java
 public class AppEnvelopeFilter {
+    private static final Logger LOG = Logger.getLogger(AppEnvelopeFilter.class);
+
     /** A low value: response filters run in descending priority, so this one runs after the others. */
     @ServerResponseFilter(priority = Priorities.AUTHENTICATION)
     public void respond(ContainerRequestContext request, ContainerResponseContext response, ResourceInfo route) {
@@ -385,6 +398,9 @@ public class AppEnvelopeFilter {
             return;                                               // other callers keep the platform answer
         }
         var reply = reply(selection, response.getStatus(), response.getEntity());
+        if (reply.httpStatus() != response.getStatus() && response.getEntity() instanceof ErrorResponse error) {
+            LOG.warnf("errorId=%s status=%d rewritten to status=%d", error.errorId(), response.getStatus(), reply.httpStatus());
+        }
         response.setStatus(reply.httpStatus());
         response.setEntity(reply.body() == null ? null : AppWire.of(reply.body()), NO_ANNOTATIONS, MediaType.APPLICATION_JSON_TYPE);
     }

@@ -30,7 +30,7 @@ Imperative (Hibernate ORM over JDBC, blocking REST) and reactive (Hibernate Reac
 Details: `references/class-structure.md` (domain, entities), `references/lookup-and-query.md` (queries, transactions).
 
 - **Aggregates guard themselves** (`create`/`restore` factories, no public setters). JPA entities live in the persistence adapter, hold other aggregates by id, use `@Enumerated(STRING)` and a `@Version` where two requests can write.
-- **Transactions.** Write and locking adapters `MANDATORY` (read adapters `SUPPORTS` or no annotation), the entry use case opens none, each write is a `REQUIRES_NEW` method on its own bean, outbound calls stay outside. Replica reads never decide a write.
+- **Transactions.** Write and locking adapters `MANDATORY` (read adapters `SUPPORTS` or no annotation), the entry use case opens none, each write is a `REQUIRES_NEW` method on its own bean, outbound calls stay outside, because no transaction stays open across a call that leaves the process (a use case with no such call may open one `REQUIRED` transaction). Replica reads never decide a write.
 - **Queries.** Typed query interfaces only; the database key refuses duplicates; lists are bounded and keyset-paged; no N+1; migrations own the schema; the pool is sized per pod.
 
 ## Lookups: find, get, validate
@@ -51,7 +51,7 @@ Ports and adapters expose `find*`; the application service turns absence into a 
 Details and code: `references/error-handling.md`; request filter and helpers: `references/request-context-and-support.md`.
 
 - **Catalogue.** Every caller-visible error is an `ErrorsEnum` entry implementing `AppError`, key `<entity>.<action>` (snake_case), which is also its bundle key. The entry holds no status and no text.
-- **Kind decides status.** An abstract `ServiceException(AppError, [Throwable cause], Object... args)` has one subclass per answer: 400, 401, 404, 409, 429, 500, 502, 503 (never two kinds for one status). One static `status(Class)` table maps them; an unknown kind is 500, because a defect is never the caller's fault.
+- **Kind decides status.** An abstract `ServiceException(AppError, [Throwable cause], Object... args)` has one subclass per answer the service gives (400, 401, 404, 409, 429, 500, 502 and 503 are the usual ones; never two kinds for one status). One static `status(Class)` table maps them; an unknown kind is 500, because a defect is never the caller's fault.
 - **Domain exceptions carry data only.** A `sealed` `DomainException` is translated in one exhaustive `switch` with no `default`, so a new one does not compile until it is mapped.
 - **One builder, thin mappers.** `ErrorResponses` builds every answer; each mapper only picks status and key. Infrastructure: database connection failure → 503 `system.database_unavailable`; a JTA `RollbackException` → its cause's answer or 500 without its message; the REST layer's 404/405/415 → `WebApplicationExceptionMapper` with the body; a catch-all on `Throwable` → 500.
 - **Upstream errors are ours.** The outbound adapter turns a dependency failure into `BadGatewayException` (answered but unusable, `<dependency>.<operation>_failed`) or `ServiceUnavailableException` (no answer, timeout, circuit open, `<dependency>.unavailable`). The dependency's text never reaches the caller.
@@ -94,7 +94,7 @@ Details: `references/migration.md`.
 
 ## Mapping
 
-A new service uses MapStruct with one shared `@MapperConfig` (CDI component model, `unmappedTargetPolicy = ERROR`, constructor injection); a repo that maps by hand keeps it, with round-trip tests. Inject mappers; never `Mappers.getMapper`. A mapper only maps.
+MapStruct is the default for new services unless the project restricts dependencies; then handwritten mappers with named factory methods, not long positional constructors, and the same rule that mapping lives in one place. MapStruct uses one shared `@MapperConfig` (CDI component model, `unmappedTargetPolicy = ERROR`, constructor injection); a repo that maps by hand keeps it, with round-trip tests. Inject mappers; never `Mappers.getMapper`. A mapper only maps.
 
 ## Build and verification
 

@@ -269,7 +269,7 @@ public class ConstraintViolationExceptionMapper implements ExceptionMapper<Const
 
 ## 8. Mapping
 
-A new service uses MapStruct with one shared `@MapperConfig` (CDI component model, `unmappedTargetPolicy = ERROR`, constructor injection). A repo that maps by hand keeps it, under the handwritten rules below.
+MapStruct is the default for new services unless the project restricts dependencies; then handwritten mappers with named factory methods, not long positional constructors, and the same rule that mapping lives in one place. MapStruct uses one shared `@MapperConfig` (CDI component model, `unmappedTargetPolicy = ERROR`, constructor injection). A repo that maps by hand keeps it, under the handwritten rules below.
 
 ```java
 @MapperConfig(componentModel = MappingConstants.ComponentModel.JAKARTA_CDI,

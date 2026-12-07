@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "Add a new endpoint to this Quarkus service: GET /internal/v1/items/{ownerId} that returns the owner's items. Follow the repo's conventions — resource, use case, repository, validation, error handling, i18n.",
-      "expected_output": "A thin resource (binds via @Valid @BeanParam path record with @Positive(message = key), calls one use case, maps, returns), a use case whose get* throws EntityNotFoundException(ErrorsEnum.OWNER_NOT_FOUND, ownerId) while the port only find*s, a typed query and adapter returning Optional/List, an ErrorsEnum entry plus messages in every error bundle, a validation key in every validation bundle, an injected MapStruct mapper, and tests of status/key/path/localized message. In the repo's stack (imperative or reactive).",
+      "expected_output": "A thin resource (binds via @Valid @BeanParam path record with @Positive(message = key), calls one use case, maps, returns), a use case whose get* throws EntityNotFoundException(ErrorsEnum.OWNER_NOT_FOUND, ownerId) while the port only find*s, a typed query and adapter returning Optional/List, an ErrorsEnum entry plus messages in every error bundle, a validation key in every validation bundle, an injected MapStruct mapper (handwritten mappers with named factory methods only when the project restricts dependencies), and tests of status/key/path/localized message. In the repo's stack (imperative or reactive).",
       "files": []
     },
     {
@@ -16,7 +16,7 @@
     {
       "id": 3,
       "prompt": "I need to validate a new request DTO in this Quarkus service: a required record code (max 64 chars) and a origin enum (WEB or BATCH). Show the DTO, the custom validators, the MapStruct mapper, and the resource method.",
-      "expected_output": "A record DTO with @RequiredText(max = 64, message = KEY) and @NotNull + @ValidEnumValue(message = KEY); keys <entity>.<field>.invalid in every validation bundle with only {max}-style placeholders; the null-tolerant enum validator building its set in initialize; the AppMessageInterpolator bean; a CDI-injected MapStruct mapper on the shared config; a thin resource method with @Valid @NotNull(message = REQUEST_BODY_INVALID) body; the 400 body shape with path/key/message and no rejected value; tests for null, blank, 64/65 chars and an invalid enum.",
+      "expected_output": "A record DTO with @RequiredText(max = 64, message = KEY) and @NotNull + @ValidEnumValue(message = KEY); keys <entity>.<field>.invalid in every validation bundle with only {max}-style placeholders; the null-tolerant enum validator building its set in initialize; the AppMessageInterpolator bean; a CDI-injected MapStruct mapper on the shared config (handwritten with named factory methods if the project restricts dependencies); a thin resource method with @Valid @NotNull(message = REQUEST_BODY_INVALID) body; the 400 body shape with path/key/message and no rejected value; tests for null, blank, 64/65 chars and an invalid enum.",
       "files": []
     },
     {

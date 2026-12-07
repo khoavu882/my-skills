@@ -63,7 +63,7 @@ Produce with the aggregate id as the record key (`orderId`) and write down which
 ## Best-effort events
 
 - Publish after commit, never inside the transaction.
-- Never block the request: use an async send with bounded in-flight records, or a bounded queue drained by enough workers to beat the peak rate.
+- Never block the request: use an async send with bounded in-flight records, or a bounded queue drained by enough workers to beat the peak rate: workers divided by the per-send latency in seconds must be at least the peak rate per second. One worker is acceptable only when the rate is low and loss is accepted and counted (a full queue drops the event and counts it).
 - Count sent, failed and dropped.
 - `@Retry` on a method that returns before the broker answers retries nothing.
 
@@ -99,7 +99,7 @@ class OrderExpiryJob {
 - `@Retry` on an async hand-off.
 - `@Channel` injected into a field.
 - Logging `failure.getMessage()` from the broker.
-- One worker doing a blocking send behind a bounded queue.
+- One worker doing a blocking send behind a bounded queue, unless the rate is low and the loss is accepted and counted.
 - A per-instance job that alerts, relying on `SKIP`.
 - Publishing to Kafka inside the database transaction.
 - The default `fail` strategy with a poison record.

@@ -132,7 +132,7 @@ public enum Language {
         return Arrays.stream(values()).filter(l -> l.wireCode.equals(wireCode)).findFirst();
     }
 
-    /** Exact match on the lower-case primary subtag; a case-insensitive match would fold non-ASCII letters. */
+    /** Exact match on the lower-case primary subtag; a case-insensitive match would fold non-ASCII letters. If one is needed, fold with a fixed root locale (`toLowerCase(Locale.ROOT)`), never the default locale. */
     public static Optional<Language> fromPrimaryTag(String primaryTag) {
         return Arrays.stream(values()).filter(l -> l.tag.equals(primaryTag) || l.wireCode.equals(primaryTag)).findFirst();
     }
