@@ -5,11 +5,14 @@ All notable changes are listed here. The version is the same in every manifest
 `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`); `node scripts/validate.mjs`
 fails when they differ or when the current version has no heading below.
 
+## 0.3.1
+
+- `system-diagrams`: added the architecture delta and dependency graph types (with a worked delta example), a plan line before drawing, a draw-or-not test, a "Left out:" line and a text alternative in the output, a rule to split before cutting and a cutting order for crowded diagrams, a rule for redrawing from an existing diagram, state-machine and event-model naming guidance, notes on text alternatives and dark mode per tool, and three eval cases.
+
 ## 0.3.0
 
 - Added the `system-design` skill: pick the starting point apart from the architecture style, split a domain into bounded contexts, compare options, test the facts a design stands on and record the decision.
 - Added the `system-diagrams` skill: choose, draw and check system diagrams as code (PlantUML, Mermaid, Structurizr DSL, D2).
-- `system-diagrams`: added the architecture delta and dependency graph types, a plan line before drawing, a draw-or-not test, a "Left out:" line and a text alternative in the output, a cutting order for crowded diagrams, per-tool notes on text alternatives and dark mode, and three eval cases.
 - Added the `repo-guardrails` skill: turn repeated mistakes into checks that fail fast, proven on a real past mistake.
 - `quarkus-rest-service`: a documentation fix round after a trial (transaction, self-call, violation path, request context, client status and validation wording; added driver, logging and CDI notes).
 
