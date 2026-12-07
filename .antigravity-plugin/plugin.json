@@ -1,0 +1,14 @@
+{
+  "name": "my-skills",
+  "displayName": "My Skills",
+  "version": "0.1.0",
+  "description": "A personal collection of agent skills for engineering work, installable in Claude Code, Codex CLI and Antigravity.",
+  "author": {
+    "name": "Khoa Vu Dang",
+    "url": "https://github.com/khoavu882"
+  },
+  "homepage": "https://github.com/khoavu882/my-skills",
+  "repository": "https://github.com/khoavu882/my-skills",
+  "license": "MIT",
+  "keywords": ["skills", "quarkus", "java", "rest"]
+}

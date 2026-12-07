@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "khoavu882-skills",
+  "description": "Agent skills by Khoa Vu Dang.",
+  "owner": {
+    "name": "Khoa Vu Dang",
+    "url": "https://github.com/khoavu882"
+  },
+  "plugins": [
+    {
+      "name": "my-skills",
+      "version": "0.1.0",
+      "source": "./",
+      "description": "A personal collection of agent skills for engineering work.",
+      "homepage": "https://github.com/khoavu882/my-skills",
+      "license": "MIT",
+      "keywords": ["skills", "quarkus", "java", "rest"]
+    }
+  ]
+}

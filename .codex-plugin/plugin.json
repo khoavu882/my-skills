@@ -1,0 +1,26 @@
+{
+  "name": "my-skills",
+  "version": "0.1.0",
+  "description": "A personal collection of agent skills for engineering work, installable in Claude Code, Codex CLI and Antigravity.",
+  "author": {
+    "name": "Khoa Vu Dang",
+    "url": "https://github.com/khoavu882"
+  },
+  "homepage": "https://github.com/khoavu882/my-skills",
+  "repository": "https://github.com/khoavu882/my-skills",
+  "license": "MIT",
+  "keywords": ["skills", "quarkus", "java", "rest"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "My Skills",
+    "shortDescription": "Engineering skills, starting with Quarkus REST services.",
+    "longDescription": "A collection of agent skills. The first skill covers building, changing and reviewing Quarkus REST services: error catalogue, exception mappers, validation, persistence lookups and tests.",
+    "developerName": "Khoa Vu Dang",
+    "category": "Coding",
+    "capabilities": ["Interactive", "Write"],
+    "defaultPrompt": [
+      "Add an endpoint to this Quarkus service following the REST service skill.",
+      "Review this Quarkus service's error handling and validation."
+    ]
+  }
+}
