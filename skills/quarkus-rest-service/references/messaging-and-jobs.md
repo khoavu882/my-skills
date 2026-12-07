@@ -43,7 +43,7 @@ Produce with the aggregate id as the record key (`orderId`) and write down which
 
 ## Consumers
 
-- Each delivery runs in its own request context.
+- A delivery has no request context by default. Set the build-time property `quarkus.messaging.request-scoped.enabled=true` to get one per delivery, or annotate the consumer method with `@ActivateRequestContext`; without either, a request-scoped bean fails there.
 - Validate the payload with the injected `Validator`; log only the violation paths, never values.
 - An invalid payload is a bad message: it goes to the dead letter with no retry.
 - A fault on our side (database down, dependency timeout) is retried or held, not dead-lettered.

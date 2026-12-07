@@ -699,7 +699,7 @@ class PricingAdapter implements PricingPort {
 ```
 
 - Timeouts, retries, outcome types, breakers and header forwarding for the call itself: `references/outbound-clients.md`.
-- The REST client's default exception mapper throws for an HTTP status above 400; the adapter catches that exception and converts it to the 502 kind, with one test per status family. A client method that returns `Response` and handles the status itself sets `quarkus.rest-client.<key>.disable-default-mapper=true`.
+- The REST client's default exception mapper throws for an HTTP status of 400 or above (`>= 400`); the adapter catches that exception and converts it to the 502 kind, with one test per status family. A client method that returns `Response` and handles the status itself sets `quarkus.rest-client.<key>.disable-default-mapper=true`.
 - Which exception a client raises for an error status and for no answer depends on the client (a MicroProfile/Quarkus REST Client, the JDK `HttpClient`, a vendor SDK), its configuration (a `ResponseExceptionMapper`, fault-tolerance annotations) and the version. Verify against the client in use with a test against a stub (an error status, a timeout, a refused connection); the `catch` clauses above are placeholders for that.
 - Never pass the dependency's text through: not as the message, not as an arg, not in a pass-through flag. It may be internal, personal or in another language, and it makes our contract depend on theirs. Pass its status code or its error code as an arg if support needs it; the log line writes numbers and enums.
 - The cause is kept on the exception, so the 5xx log line has the sanitized chain.

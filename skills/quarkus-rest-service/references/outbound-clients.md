@@ -56,7 +56,7 @@ When the use case may go on without the dependency, the port returns an outcome 
 
 ## Default exception mapper
 
-The REST client's default exception mapper throws for an HTTP status above 400. The adapter catches that exception and converts it to the 502 kind, with one test per status family. A client method that returns `Response` (or `RestResponse`) and handles the status itself sets `quarkus.rest-client.<key>.disable-default-mapper=true`.
+The REST client's default exception mapper throws for an HTTP status of 400 or above (`>= 400`). The adapter catches that exception and converts it to the 502 kind, with one test per status family. A client method that returns `Response` (or `RestResponse`) and handles the status itself sets `quarkus.rest-client.<key>.disable-default-mapper=true`.
 
 ## Trace and headers
 
