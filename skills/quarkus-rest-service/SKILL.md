@@ -30,7 +30,7 @@ Imperative (Hibernate ORM over JDBC, blocking REST) and reactive (Hibernate Reac
 Details: `references/class-structure.md` (domain, entities), `references/lookup-and-query.md` (queries, transactions).
 
 - **Aggregates guard themselves** (`create`/`restore` factories, no public setters). JPA entities live in the persistence adapter, hold other aggregates by id, use `@Enumerated(STRING)` and a `@Version` where two requests can write.
-- **Transactions.** Write and locking adapters `MANDATORY` (read adapters `SUPPORTS`), the entry use case opens none, each write is a `REQUIRES_NEW` method on its own bean, outbound calls stay outside. Replica reads never decide a write.
+- **Transactions.** Write and locking adapters `MANDATORY` (read adapters `SUPPORTS` or no annotation), the entry use case opens none, each write is a `REQUIRES_NEW` method on its own bean, outbound calls stay outside. Replica reads never decide a write.
 - **Queries.** Typed query interfaces only; the database key refuses duplicates; lists are bounded and keyset-paged; no N+1; migrations own the schema; the pool is sized per pod.
 
 ## Lookups: find, get, validate
