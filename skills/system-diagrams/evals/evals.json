@@ -45,14 +45,14 @@
     },
     {
       "id": 8,
-      "prompt": "We are retiring the receipt mailer. Instead of the orders API calling it synchronously, the orders API will publish an OrderPlaced event to a topic that a new notification service consumes. Show what changes.",
-      "expected_output": "An architecture delta, not a single new-state diagram: a before view and an after view at the same level (container) with the same element names, and a change list that names what was added (the topic, the notification service, the asynchronous relationship between them), removed (the mailer), changed (the orders API) and rewired (the synchronous call to the mailer became an asynchronous publish to the topic). Each change is marked in a label, not by colour alone. The legend names every shape and says what solid and dashed arrows mean (sync and async). Has a title and a one-sentence text alternative. Does not invent elements the request does not give (for example a database or a retry path); any element it has to assume is labelled \"unknown (confirm)\". Says whether the source was rendered and read.",
+      "prompt": "The orders API (an HTTP service) stores orders in a relational orders database and calls the receipt mailer (an HTTP service) synchronously. We are retiring the mailer: instead, the orders API will publish an OrderPlaced event to a message topic that a new notification service (a worker) consumes. Show what changes.",
+      "expected_output": "An architecture delta, not a single new-state diagram: a before view and an after view at the same level (container) with the same element names, and a change list that names what was added (the topic, the notification service, the asynchronous relationship between them), removed (the mailer), changed (the orders API) and rewired (the synchronous call to the mailer became an asynchronous publish to the topic). Each element change is marked in a label, not by colour alone; relationship changes are in the change list. The unchanged orders database appears in both views, and the technologies are the ones the request states. The legend names every shape and says what solid and dashed arrows mean (sync and async). Has a title and a one-sentence text alternative. Does not invent elements the request does not give (for example a retry path or a dead-letter queue); any element it has to assume is labelled \"unknown (confirm)\". Says whether the source was rendered and read.",
       "files": []
     },
     {
       "id": 9,
       "prompt": "Draw a diagram of these three settings and their defaults: retry_count = 3, timeout_seconds = 30, batch_size = 100.",
-      "expected_output": "Does not draw a diagram. Says that a table answers the question as well or better (three rows: setting, default, and a column for the meaning left as \"to confirm\" because the request does not give it) and gives the table, with a one-line reason. Offers a diagram only if the user names a relationship between the settings to show. Does not invent what the settings do.",
+      "expected_output": "Does not draw a diagram at once: the content is a list of values with no flow or relationships between them. Gives a two-column table (setting, default) with a one-line reason, and offers a diagram in one line. Draws one only if the user insists or names a relationship between the settings to show. Does not invent what the settings do.",
       "files": []
     },
     {
