@@ -11,7 +11,7 @@ The pattern, condensed from a production imperative Quarkus service. `@RequiredT
 5. Custom constraints
 6. The violation answer
 7. Input that is not a REST parameter
-8. MapStruct
+8. Mapping (MapStruct)
 9. Tests
 10. Fixed wire contracts: one code per field, first invalid field wins
 
@@ -47,6 +47,8 @@ public final class ValidationKeyConstant {
 - `<field>` is the name as the request spells it (camelCase JSON field or query param).
 - Bundles `i18n/validation_messages{,_en,_vi}.properties`, same key set, strict UTF-8, separate from the error bundles.
 - Placeholders only `{min}`, `{max}`, `{value}`, `{regexp}`, and only those the constraints using that key define. Never `${...}` (Expression Language) and never `${validatedValue}`.
+- When one key serves both a presence check (`@Present`, which has no `max`) and `@Text(max = ...)`, its text cannot use `{max}`. Either write the bound into the text, with a test that it equals the constraint's `max`, or fold presence into the value constraint (`@Text(required = true, max = 64)`).
+- Pin the test JVM's default locale, or set the supported and default locales in config: messages default to the build machine's locale otherwise.
 
 ```properties
 # validation_messages_en.properties
@@ -87,9 +89,10 @@ public class AppMessageInterpolator implements MessageInterpolator {
         return filled;
     }
 
-    /** English outside a request, as when configuration mappings are validated at start. */
+    /** English outside a request, as when configuration mappings are validated at start or in a plain unit test. */
     private Locale requestLocale() {
-        if (!Arc.container().requestContext().isActive() || language.getLanguage() == null) return Locale.ENGLISH;
+        ArcContainer container = Arc.container();
+        if (container == null || !container.requestContext().isActive() || language.getLanguage() == null) return Locale.ENGLISH;
         return Locale.forLanguageTag(language.getLanguage().tag());
     }
 }
@@ -99,6 +102,7 @@ public class AppMessageInterpolator implements MessageInterpolator {
 - A missing key answers with the key and logs once; it never throws.
 - Plain `replace`, no template engine, so a bundle can never evaluate an expression.
 - The same interpolator serves `@ConfigMapping` validation at start, so config keys get bundle text too.
+- Messages are interpolated when the violation is created, so the request's language must be set before validating. If a gateway moves query values into a JSON body, the body's `language` member is the request's language: set it on the language context in the one mapper that reads the body, before validating. The header is the fallback.
 
 ## 4. Binding requests
 
@@ -144,6 +148,8 @@ public record BulkImportDTO(
 - An enum taken from a query or path param: bind `String` with `@ValidEnumValue`. Quarkus REST answers a failed `@QueryParam` enum conversion with 404, which is wrong for a bad value. A JSON body enum may be typed if a Jackson failure as `system.bad_request` is the contract.
 - Normalize (strip) in the record's compact constructor only when the contract says so; validation sees the stored value.
 - A limit the contract clamps (page size above maximum) is clamped in the application, not refused.
+- A stub, mock or forwarding mode that answers the same route reuses that route's request records and validator. A second hand-written rule list drifts from the contract.
+- A body parameter or `@BeanParam` whose type declares constraints but carries no `@Valid` is never checked, and nothing fails. A test over all resources asserts that each such parameter carries `@Valid` (section 9).
 
 ## 5. Custom constraints
 
@@ -218,11 +224,24 @@ public class ConstraintViolationExceptionMapper implements ExceptionMapper<Const
         return errors.of(Response.Status.BAD_REQUEST.getStatusCode(), entries, exception);
     }
 
-    /** The last node of the property path: the parameter or field name, without the method it belongs to. */
-    private static String field(ConstraintViolation<?> violation) {
-        String field = null;
-        for (Path.Node node : violation.getPropertyPath()) field = node.getName();
-        return field;
+    /** items[2].sku; the parameter name when the constraint is on the parameter itself. */
+    static String field(ConstraintViolation<?> violation) {
+        String parameter = null;
+        StringBuilder path = new StringBuilder();
+        for (Path.Node node : violation.getPropertyPath()) {
+            switch (node.getKind()) {
+                case METHOD, CONSTRUCTOR, CROSS_PARAMETER, RETURN_VALUE -> { }
+                case PARAMETER -> parameter = node.getName();
+                default -> {
+                    if (node.isInIterable() && node.getIndex() != null) path.append('[').append(node.getIndex()).append(']');
+                    if (node.getKind() == ElementKind.PROPERTY) {
+                        if (!path.isEmpty()) path.append('.');
+                        path.append(node.getName());
+                    }
+                }
+            }
+        }
+        return path.isEmpty() ? parameter : path.toString();
     }
 }
 ```
@@ -232,19 +251,24 @@ public class ConstraintViolationExceptionMapper implements ExceptionMapper<Const
  "errors": [{"path": "customerCode", "key": "order_history.customerCode.invalid", "message": "customerCode is required."}]}
 ```
 
+- `path` is the property path after the method and parameter nodes: property names joined with `.`, a list position written `[i]` from `Path.Node.getIndex()` (`items[2].sku`). When the constraint sits on the parameter itself, `path` is the parameter's own name. For a flat record it is the field name. Never cut `toString()` at the first dot: that keeps the parameter name (`body.name`). Cover it with a nested-list test. A service whose wire is frozen keeps the `path` its consumers already see.
 - `key` is the template, which is the bundle key; `message` the interpolated text in the request's language.
 - Never `getInvalidValue()`, never `toString()` of the violation.
 - Sorted, so the body is stable across runs.
 - Logged at WARN with the keys only, through `ErrorResponses`.
+- Hibernate ORM's validation mode defaults to `auto`, which behaves as `callback` plus `ddl` when Hibernate Validator is present. An invalid entity at flush therefore throws `ConstraintViolationException` from the persistence layer. Choose `quarkus.hibernate-orm.validation.mode` deliberately. If `callback` stays on, answer a violation whose path has no `PARAMETER` node as 500, not 400: it is a data defect, not caller input.
 - This mapper replaces Quarkus's built-in violation report for REST parameters. Per the Quarkus validation guide, violations raised anywhere else (service-method validation, return values) are treated as internal errors; keep caller-input validation on REST parameters, and treat any other `ConstraintViolationException` that reaches this mapper as a defect to fix at its source.
 
 ## 7. Input that is not a REST parameter
 
-- Vendor answers, Kafka records, files: inject `jakarta.validation.Validator`, call `validator.validate(record)` in the adapter, and decide there (vendor answer → `BadGatewayException` or an "unverified" outcome; Kafka record → dead letter as a bad message). Log only the property paths.
-- Configuration: `@ConfigMapping` interfaces with constraints and keys from the same validation bundles; a violation refuses the start.
+- Vendor answers, Kafka records, files: inject `jakarta.validation.Validator`, call `validator.validate(record)` in the adapter, and decide there (vendor answer → `BadGatewayException` or an "unverified" outcome; Kafka record → bad message, `references/messaging-and-jobs.md`). Log only the property paths.
+- Configuration: constraints with keys on the `@ConfigMapping` interface, which Quarkus checks at start (`ConfigValidationException`; needs `quarkus-hibernate-validator`); a violation refuses the start. Worked example: `references/configuration.md`. Never re-check a config value by hand in a start-up observer when a constraint states the rule.
 - Do not put `@Valid` on application-service parameters to check caller input.
+- Never build a `ValidatorFactory` by hand. Inject the Quarkus-managed `Validator`; a factory created by hand is not supported in native executables.
 
-## 8. MapStruct
+## 8. Mapping
+
+A new service uses MapStruct with one shared `@MapperConfig` (CDI component model, `unmappedTargetPolicy = ERROR`, constructor injection). A repo that maps by hand keeps it, under the handwritten rules below.
 
 ```java
 @MapperConfig(componentModel = MappingConstants.ComponentModel.JAKARTA_CDI,
@@ -257,14 +281,24 @@ public interface OrderVmMapper {
 }
 ```
 
-- Inject mappers with constructor injection; never `Mappers.getMapper`.
+- Inject mappers with constructor injection; never `Mappers.getMapper`. An architecture rule enforces it, and that every `@Mapper` uses the shared config.
 - `unmappedTargetPolicy = ERROR` so a new field cannot be dropped silently (use the target's config if it differs).
+- Each mapper sits beside the boundary it serves (`adapter/in/rest/order/OrderRestMapper`, `adapter/out/persistence/order/OrderEntityMapper`); the shared config sits in one common package.
 - Conversions that can fail (text → enum) happen after validation has proven the value, or in a tested default method that throws a catalogue error.
+- A mapper only maps. It does not validate, apply business leniency or read tracing; leniency lives in the use case, and trace ids come from the one trace helper.
 - Generated implementations are build output; never edit them.
+
+Handwritten mappers:
+- Never call an all-args constructor with several adjacent same-typed arguments; use a named factory or a builder.
+- Every mapper has a round-trip test that fills each field with a distinct value; it stands in for `unmappedTargetPolicy = ERROR`.
+- An update (`copyTo(domain, entity)`) lists every mutable field, and its test proves each one is copied.
 
 ## 9. Tests
 
 - Bundle tests: every constraint's message template in every validation bundle, same key set in all three, no default `{jakarta...}` template, no key also in the error bundles (`MessageBundlesTest`).
+- Orphan test: every `ValidationKeyConstant` is the message of some constraint, so no key is left without a user.
+- `@Valid` test over all resources: every `@BeanParam` or body parameter whose type declares constraints carries `@Valid`.
+- Body tests per Quarkus version: missing body, a body that is not JSON, malformed JSON and a wrong type. Assert what the service answers; do not assume a framework default.
 - Placeholder test: every `{...}` in a bundle text is filled by every constraint using that key; no `${` in any bundle (`ValidationMessagePlaceholdersTest`).
 - Validator unit tests through a plain `Validator` built with the service's interpolator (`TestValidator`): null, blank, boundary (`max`, `max + 1`), invalid enum, nested list element.
 - Endpoint integration test per new request: 400 with `path`, `key`, localized `message` in each supported language; a wrong JSON type gives `system.bad_request` with `path` and no value; a missing body gives `request.body.invalid`.
@@ -276,7 +310,7 @@ Some consumers fix the answer per field. A typical case is a mobile app that rea
 
 ### 10.1 Freeze the wire first
 
-Before changing a line, write characterization tests of the route as it answers today, and run them green on the old code. Per field in the contract: absent, JSON `null`, wrong JSON type (text for a number, number for a text, object, array), each boundary (`min`, `min - 1`, `max`, `max + 1`, blank text), an unknown enum name. Then: two invalid fields answer the first one's code; a missing body; a body that is not a JSON object (an array, a string); unknown members; each lenient member malformed (dropped, call succeeds). Assert the wire the consumer sees (HTTP status and the envelope's `code`, `readableCode`, `success`), not internal types. The same tests must pass unchanged after the change; editing one to make it pass is a wire change and needs the owner's approval.
+Before changing a line, write characterization tests of the route as it answers today, and run them green on the old code. Per field in the contract: absent, JSON `null`, wrong JSON type (text for a number, number for a text, object, array), each boundary (`min`, `min - 1`, `max`, `max + 1`, blank text), an unknown enum name. Then: two invalid fields answer the first one's code; a missing body; a body that is not JSON at all; a body that is not a JSON object (an array, a string); another method, content type or `Accept`; on a route with a path id, an invalid id together with an invalid body (which one answers); unknown members; each lenient member malformed (dropped, call succeeds). Assert the wire the consumer sees (HTTP status and the envelope's `code`, `readableCode`, `success`), not internal types. The same tests must pass unchanged after the change; editing one to make it pass is a wire change and needs the owner's approval.
 
 ### 10.2 What arrives in the record
 
@@ -373,6 +407,11 @@ public class UuidTextValidator implements ConstraintValidator<UuidText, JsonNode
 
 `@Present`, `@Text(max = …)`, `@EnumName(enumClass = …)` and `@UuidText` follow the `@WholeNumber` annotation shape. Whether a case-insensitive enum, a trimmed text or a leading `+` on a number is accepted is whatever the frozen tests show the old code did.
 
+Three refinements:
+- Give a constraint a `String` validator next to its `JsonNode` one, so a path parameter and a body member share one rule and one key.
+- Put the member readers (`absent`, `text`, `wholeNumber`) in one helper that the validators, the sequence provider and the mapper all use.
+- Add `boolean lenient() default false` where a member of the wrong shape, or blank, must pass and be read as absent, while a non-blank wrong value is still refused.
+
 ### 10.4 One group per field, in the contract's order
 
 Bean Validation evaluates constraints in no particular order. A group sequence fixes it: "If at least one constraint fails in a sequenced group, none of the constraints of the following groups in the sequence get validated" (Hibernate Validator reference, 5.3 "Defining group sequences"). Annotating the class itself with `jakarta.validation.GroupSequence` redefines its `Default` group; the sequence lists the class itself, not `Default` (5.4.1 "@GroupSequence"). So: one marker interface per field, each field's constraints in its group, and `@GroupSequence` on the record in the contract's order, ending with the record class.
@@ -444,6 +483,7 @@ public record PaymentRequest(/* components with groups = ReferenceId.class, ... 
 - The provider can be called with a `null` object; the reference example guards for it.
 - Signature: the reference example overrides `getValidationGroups(Class<?>, T)`. In `hibernate-validator-9.1.0.Final.jar` both `getValidationGroups(Class<?>, T)` and `getValidationGroups(T)` are default methods. Older releases may declare only `getValidationGroups(T)`; override the one the project's version declares (verify with `javap` or its Javadoc).
 - "Members after an absent one are ignored": leave the later groups out of the list when the earlier member is absent.
+- When a request's required members depend on a type member (`commandType`, `paymentMethod`), use one validation group per type and let the provider add that type's group after the common ones. Each member then answers its own key and path; not `if (x == null) throw new BadRequestException(...)` in each handler.
 
 ### 10.6 Lenient members: convert in the mapper
 
@@ -485,6 +525,7 @@ public QuoteResponse quote(@Valid QuoteRequest body /* , headers */) {
 ```
 
 - `@Valid` on a `null` parameter validates nothing; that is why the `null` branch calls `check`. What Quarkus REST hands the method for a missing body (Java `null` or a binding error) is not documented in the guides read here; the 10.1 "missing body" row decides it in the target.
+- For a frozen wire that reads a non-object body as `{}`: bind the body as `JsonNode`, build the record with a static `of(JsonNode)` factory (`body.get("amount")` is null on an absent member, on a non-object body and on a `null` body), and validate it with the injected `Validator`. This gives one path for every body shape and drops `treeToValue`. Because `of` repeats the member names as strings, cover each member name with a characterization test. Typed records stay the default for every other contract.
 - A body that is not a JSON object fails binding (`MismatchedInputException` → `system.bad_request`). If the frozen tests show the old code answered it with the first required field's code (a `JsonNode` `path()` on an array is missing), bind the parameter as `JsonNode` and convert with `isObject() ? objectMapper.treeToValue(body, QuoteRequest.class) : EMPTY` before `check` (sketch; verify `treeToValue` for the project's Jackson major).
 
 ### 10.8 From violation to app code
@@ -497,5 +538,21 @@ constraint key (validation bundle) -> ConstraintViolationExceptionMapper -> plat
 - Field rules use validation keys `<entity>.<field>.invalid` in `ValidationKeyConstant` and the `validation_messages*` bundles. When migrating, keep the key strings the wire already maps (legacy field keys often already have this form, such as `quote.amount.invalid`), move them out of `ErrorsEnum` and the error bundles, and delete `InvalidFieldException` once no throw site is left.
 - The filter's code table is keyed by the key string, so one table covers validation keys and catalogue keys (`references/error-handling.md`, section 9).
 - No mapper, resource or validator knows an int code.
+
+## Avoid
+
+- Reading a body field by field with `if (!value.isTextual()) throw ...`.
+- Checking required members with `if (... == null) throw` in each handler.
+- A field rule thrown from code with a catalogue key instead of a constraint with a validation key.
+- A hand-written copy of a route's rules for a mock mode.
+- A field-validation exception reused for a stored-state conflict.
+- Caching the filled message under template and locale.
+- Filling bundle messages with a template engine.
+- Constraints without a `message` key, or with string-literal keys.
+- Logging a violation with its stack at ERROR.
+- A hand check of a config value in a start-up observer.
+- `@BeanParam` without `@Valid` on a constrained type.
+- `Validation.buildDefaultValidatorFactory()` in an adapter.
+- `Mappers.getMapper` in a static field, or a positional all-args call with many arguments.
 
 Official: Quarkus validation guide, https://quarkus.io/guides/validation ; Hibernate Validator reference (stable), https://docs.hibernate.org/stable/validator/reference/en-US/html_single/ (sections 5.3, 5.4.1, 5.4.2, 12.1); Quarkus JSON guide, https://quarkus.io/guides/rest-json ("Jackson").

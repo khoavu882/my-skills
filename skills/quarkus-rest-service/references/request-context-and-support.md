@@ -79,6 +79,9 @@ public class HttpFilters implements ContainerRequestFilter, ContainerResponseFil
 
 - With no `Accept-Language` header, `getAcceptableLanguages()` returns a single wildcard locale with language `"*"` (`HttpHeaders` Javadoc), which names no supported language, so the default stands.
 - The fallback trace id is used only while no span is current (section 2).
+- A caller's correlation id may be an MDC field but never the `errorId`. Cut it to a fixed length, replace characters outside a safe set, set it in this pre-matching filter and remove it in the response filter. Quarkus keeps the MDC in the request's duplicated context, so lines logged on a worker thread carry it.
+- Read the trace id only through the one `TraceContext` helper (section 2), which checks `SpanContext.isValid()`.
+- Request data (language, trace) lives in request-scoped beans or the duplicated context, never in a bare `ThreadLocal`: thread locals are not propagated to `@RunOnVirtualThread` methods.
 
 ## 2. Context beans
 
@@ -112,7 +115,7 @@ public final class TraceContext {
 }
 ```
 
-Outside a request (start-up, a scheduled job) the request-scoped beans are not active; the interpolator checks `Arc.container().requestContext().isActive()` before reading `LanguageContext` (validation reference, section 3).
+Outside a request (start-up, a scheduled job) the request-scoped beans are not active; the interpolator checks that `Arc.container()` is not null and its request context is active before reading `LanguageContext`, so it also works in plain unit tests (validation reference, section 3).
 
 ## 3. `Language` and the locale configuration
 
@@ -136,7 +139,7 @@ public enum Language {
     }
 }
 
-/** A value that names no language fails the start rather than a request. */
+/** A value that names no language fails the start rather than a request. Config rules: `references/configuration.md`. */
 @ConfigMapping(prefix = "app.locale")
 public interface LocaleConfig {
     Language baseDefault();
@@ -297,7 +300,20 @@ public final class SanitizedCause extends Throwable {
 }
 ```
 
+- `LoggedValues` trusts types, not meaning: a customer number typed `long` prints in clear. Never pass a customer identifier as an exception arg or lock id; if support needs it, pass it masked as text.
+- Outside the error builder, adapters and jobs never log `e.getMessage()` or a full exception; log the exception class and a reason code, because driver and client messages carry values.
 - `SanitizedCause` keeps frames, so a 5xx is still debuggable, but drops every message, which drivers and parsers fill with the value they refused.
 - The original exception is not changed; suppressed exceptions are not copied.
+
+## Avoid
+
+- Parsing `Accept-Language` with the exact-match parser used for an API's own `language` value: `en-US` or a q-value list then falls back to the default.
+- Reading `ContainerRequestContext.getLanguage()` for the answer.
+- `ResourceBundle.getBundle(name, locale)` without a control.
+- Logging a missing key on every request.
+- `LOG.warn(msg, e)` or `e.getMessage()` in adapters.
+- ERROR with a stack for every status.
+- A caller header as `errorId`, with a literal fallback.
+- A status rewrite that is not logged.
 
 Official: `ContainerRequestContext` Javadoc, https://jakarta.ee/specifications/restful-ws/3.1/apidocs/jakarta.ws.rs/jakarta/ws/rs/container/ContainerRequestContext.html ; `HttpHeaders` Javadoc, https://jakarta.ee/specifications/restful-ws/3.1/apidocs/jakarta.ws.rs/jakarta/ws/rs/core/HttpHeaders.html

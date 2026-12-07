@@ -21,7 +21,8 @@ Write characterization tests against the running code before changing it, and ru
 Cover, per route:
 - each field in the contract: absent, JSON `null`, wrong JSON type, each boundary, blank text, unknown enum name;
 - two invalid fields: the first one in the contract's order answers;
-- missing body, a body that is not a JSON object, unknown members, a malformed lenient member (call succeeds without it);
+- missing body, a body that is not JSON at all, a body that is not a JSON object, unknown members, a malformed lenient member (call succeeds without it);
+- another method, content type or `Accept`; on a route with a path id, an invalid id together with an invalid body (which one answers);
 - each business refusal and each "not found";
 - the REST layer's own 404/405/415, a 401 without a session;
 - an unexpected failure (a test double that throws) and a dependency timeout.
@@ -39,12 +40,13 @@ Where today's behavior looks wrong, freeze it anyway and list it for the owner. 
 - One `ErrorResponses` builder; one thin mapper per type that only picks status and key (section 6), in the API the service already uses (Jakarta `ExceptionMapper` or `@ServerExceptionMapper`, section 10).
 - A catch-all on `Throwable` that answers 500 `system.internal_server_error` in the platform body. A mapper that answers an empty body leaves a later envelope filter nothing to read but the status.
 - The request filter for language and the fallback trace id (`references/request-context-and-support.md`).
-- Sanitized 5xx logs, one WARN line for every other status.
+- Sanitized 500 logs, one WARN line for every other status (a retryable 502 or 503 is WARN plus a counter).
 
 ## (d) Validation
 
 - Add `io.quarkus:quarkus-hibernate-validator` if missing.
 - Replace hand parsing (`JsonNode` reads with `if` chains throwing a field exception) with typed request records, small `JsonNode` constraints where a wrong type must answer the field's own key, one validation group per field in a redefined default group sequence for "first invalid field wins", `@GroupSequenceProvider` for conditional rules, lenient members converted in the mapper, and the absent body validated as an empty record (`references/validation-and-mapstruct.md`, section 10).
+- The violation `path` follows the new rule (after the method and parameter nodes, `[i]` for a list position) unless consumers already depend on another form; a frozen wire keeps the `path` they see today.
 - Field keys become validation keys `<entity>.<field>.invalid` in the validation bundles. Keep the same key strings the code table maps; remove them from the catalogue and the error bundles; delete the field exception class when no throw site is left.
 
 ## (e) The envelope filter reads the platform body last

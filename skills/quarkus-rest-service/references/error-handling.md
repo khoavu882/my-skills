@@ -102,6 +102,7 @@ One subclass per answer, each a two-constructor class (`(AppError, Object...)` a
 | Kind | Status | Throw it when |
 |---|---|---|
 | `BadRequestException` | 400 | Input is wrong in a way only the service can see (unknown cursor, attribute rules across fields). |
+| `UnauthorizedException` | 401 | The call carries no usable caller identity (no session, no resolved customer). |
 | `EntityNotFoundException` | 404 | What the request names does not exist, or exists for another customer (do not reveal which). |
 | `EntityConflictException` | 409 | It exists, but its state refuses the change (already final, reference taken, amount mismatch). |
 | `TooManyRequestsException` | 429 | A quota or lockout refuses the call; pass the retry time as an arg. |
@@ -112,6 +113,7 @@ One subclass per answer, each a two-constructor class (`(AppError, Object...)` a
 ```java
 public static Response.Status status(Class<? extends ServiceException> kind) {
     if (BadRequestException.class.isAssignableFrom(kind)) return Response.Status.BAD_REQUEST;
+    if (UnauthorizedException.class.isAssignableFrom(kind)) return Response.Status.UNAUTHORIZED;
     if (EntityNotFoundException.class.isAssignableFrom(kind)) return Response.Status.NOT_FOUND;
     if (EntityConflictException.class.isAssignableFrom(kind)) return Response.Status.CONFLICT;
     if (TooManyRequestsException.class.isAssignableFrom(kind)) return Response.Status.TOO_MANY_REQUESTS;
@@ -123,6 +125,15 @@ public static Response.Status status(Class<? extends ServiceException> kind) {
 ```
 
 The table is static and takes a `Class`, so OpenAPI declarations and tests use the same source as the answer. `isAssignableFrom` rather than `getClass().equals` lets a subclass keep its parent's status.
+
+One kind per status. Never add a second kind for a status that has one (an `InvalidFieldException` beside `BadRequestException`): the code table is keyed by key, so a second kind adds nothing, and readers assume the kind chooses the code.
+
+`UnauthorizedException` is thrown from the request filter that checks the session. That filter is ordered after the filter that fills language and trace, so the answer carries a specific key (`system.session_required`), the request's language and the `errorId`.
+
+Architecture rules for the error path:
+- No `jakarta.ws.rs..` import in the application layer: the kinds share simple names with `BadRequestException`, `InternalServerErrorException` and `ServiceUnavailableException` from Jakarta REST, and a wrong import compiles.
+- Adapters throw no `WebApplicationException` subclass.
+- Every `Throwable` in `application.exception` is a `ServiceException` kind.
 
 Args: pass identifying values (ids, codes, limits, times) in the order the message's `%1$s`, `%2$s` use them. Personal data (phone numbers, names, account numbers) never goes in as an arg: the message carries args to the caller, and the log line would have to drop them anyway.
 
@@ -183,7 +194,7 @@ public class ErrorResponses {
         String errorId = TraceContext.traceId(trace).orElseGet(() -> UUID.randomUUID().toString());
         List<String> keys = errors.stream().map(ErrorMessage::key).toList();
         List<Object> args = cause instanceof ServiceException e ? e.args() : List.of();
-        if (status >= 500) {
+        if (status == 500) {
             LOG.errorf(SanitizedCause.of(cause), LINE, errorId, status, keys, LoggedValues.args(args), LoggedValues.causes(cause));
         } else {
             LOG.warnf(LINE, errorId, status, keys, LoggedValues.args(args), LoggedValues.causes(cause));
@@ -196,8 +207,11 @@ public class ErrorResponses {
     private String message(AppError error, List<Object> args) {
         try {
             return error.message(locale(), args.toArray());
-        } catch (MissingResourceException | IllegalFormatException e) {
-            LOG.errorf("no %s message for key %s", locale(), error.fullKey());
+        } catch (MissingResourceException e) {
+            // logs once per bundle, locale and key, not on every request
+            return ResourceBundleUtil.getKeyWithResourceBundleOrFallback(error.bundle(), locale(), error.fullKey());
+        } catch (IllegalFormatException e) {
+            LOG.errorf("the %s message for key %s does not fit its args", locale(), error.fullKey());
             return error.fullKey();
         }
     }
@@ -306,6 +320,12 @@ How each infrastructure case is answered:
 | Unknown path 404, wrong method 405, unsupported media type 415 | `WebApplicationExceptionMapper`, status kept, platform body | Jakarta REST raises `NotFoundException`, `NotAllowedException`, `NotSupportedException`, all `WebApplicationException`s, when matching finds no resource, method or media type (spec 3.1, "Request Matching"). One mapper keeps the envelope for all of them. |
 | A checked `URISyntaxException` from service code | the catch-all's 500 | It is a defect in building a URI, not a caller error. |
 
+Prove each infrastructure answer with a test that forces the failure (stop the database; fail a commit) and asserts status and key; do not assume the 503 and rollback answers. A connection-pool acquisition timeout is also "the database did not answer": map it to the same 503 key once a test shows which exception the stack raises.
+
+Streaming endpoints (server-sent events, `Multi`, large downloads) run neither exception mappers nor response filters once part of the response may be written. Validate and fail before the first byte, and test a mid-stream failure on its own.
+
+A response filter is skipped when the client drops the connection. A filter that records something (audit, metrics) and must always run is marked `@Cancellable(false)` (`org.jboss.resteasy.reactive.server.Cancellable`), or `@ServerResponseFilter(cancellable = false)` for a declarative filter. Check the project's Quarkus version has the attribute. The envelope filter does not need it: nobody reads the answer.
+
 `MismatchedInputExceptionMapper` is declared for that exact type because Quarkus REST ships its own mapper for it, which answers with no body. Jakarta mapper selection picks the nearest superclass, so `ErrorsHandler` on `Throwable` never shadows the specific mappers (`Providers.getExceptionMapper`: "Returns the provider whose generic type is the nearest superclass of type").
 
 ## 7. Bundles and the safe fallback
@@ -325,10 +345,18 @@ system.database_unavailable=The service is temporarily unavailable. Please retry
 
 ## 8. Logging and privacy
 
-- 5xx: ERROR with `SanitizedCause.of(cause)`, a copy of the chain with class names and frames and no messages (drivers and parsers put the rejected value in the message).
+- 500 (a defect): ERROR with `SanitizedCause.of(cause)`, a copy of the chain with class names and frames and no messages (drivers and parsers put the rejected value in the message).
+- A 502 or 503 the caller may retry (lock wait, dependency or database not answering): WARN, one line with the cause chain as class names, plus a counter per key. An alert on the counter reports the outage, so one outage raises one alert instead of thousands of ERROR stacks.
 - Every other status: WARN, one line, no stack trace, so a flood of bad requests writes one line each.
-- The line carries `errorId`, status, keys, args written only as ids, numbers, booleans, enums, times (anything else as its type name), and the cause chain as class names (`LoggedValues`).
-- Spans record the exception type only. A 4xx leaves the span unmarked.
+- The line carries `errorId`, status, keys, args written only as ids, numbers, booleans, enums, times (anything else as its type name), and the cause chain as class names (`LoggedValues`). `LoggedValues` trusts types, not meaning: a customer number typed `long` prints in clear. Never pass a customer identifier as an exception arg or lock id; if support needs it, pass it masked as text.
+- Put `errorId`, `status` and `keys` in the MDC for the error line, and the fallback trace id only when no span is current. In JSON logs the MDC sits under `mdc` unless `quarkus.log.console.json.mdc.flat-fields=true`; match the field name the log pipeline indexes.
+- A caller's correlation id may be an MDC field but never the `errorId`. Cut it to a fixed length, replace characters outside a safe set, set it in a pre-matching filter and remove it in a response filter. Quarkus keeps the MDC in the request's duplicated context, so worker-thread lines carry it.
+- Outside the error builder, adapters and jobs never log `e.getMessage()` or a full exception. Log the exception class and a reason code, because driver and client messages carry values.
+- A response filter that rewrites an already-logged error to another status logs the rewrite.
+- Spans record the exception type only, never its message, and a test fails if an upgrade starts recording messages. A 4xx leaves the span unmarked; spans the service opens set error status from the same `status(kind)` table. Span attributes and MDC values carry no personal data, and no user ids.
+- Set the trace sampler explicitly per profile; error lines carry the trace id whatever the sampling. As of Quarkus 4 the default ratio is 10% in production (100% in dev and test); earlier versions default to 100%. `quarkus.otel.traces.sampler` is a build-time property and its `.arg` is a runtime one.
+- Read the trace id only through one trace helper that checks `SpanContext.isValid()`: an invalid span's trace id is all zeros and must never be stored.
+- Request data (language, trace) lives in request-scoped beans or the duplicated context, never in a bare `ThreadLocal`: thread locals are not propagated to `@RunOnVirtualThread` methods.
 - The wire gets the key and the bundle message. Never `exception.getMessage()` of a library exception, a stack trace, a SQL state, or a dependency's own error text.
 
 ## 9. Legacy wire envelopes: wrap at the end
@@ -401,23 +429,12 @@ Rules:
 - **Unknown keys fall to the status family.** The filter passes a key the table does not know as `null`, and the envelope code then follows the status: the generic code for 401/403, for other 4xx, or for 5xx. Whether such a call also gets a metric, or a bare status on some paths, is the envelope component's rule; freeze it in the filter tests.
 - **The filter reads the platform body, never an exception.** It keys off the finished entity's first error key. So a mapper always produces the platform body, a 5xx included: an empty body leaves the filter only the status to go on.
 - **The message is copied only for 4xx.** The app displays its own text by code; a 5xx message adds nothing for it and can only leak. Decided once in the filter and frozen in its tests, never by hard-coded strings such as "Invalid request" in a mapper.
-- **Which form a call gets is decided per request** (caller type, app version, route), in the filter. Mappers and resources do not decide it.
-- **Refusals that carry data** (a refused reservation with amounts and a reason) are a success-shaped domain outcome that the filter turns into `success:false` with `data`, through a small interface such as `RefusalReply`; they are not exceptions.
-- **Required bare statuses** (a bare 401 that makes the app log out) pass through the filter untouched; document each in the filter.
+- **Which form a call gets is decided per request** (caller type, app version, route), in the filter. Mappers and resources do not decide it. When the form depends on the route, mark routes with an annotation read from `ResourceInfo`, and keep a path-prefix rule for calls no route matched (unknown path, other method, other media type), which need the same form because `ResourceInfo` is empty for them. Test one unmatched call per marked path.
+- **Refusals that carry data** (a refused reservation with amounts and a reason) are a success-shaped domain outcome that the filter turns into `success:false` with `data`, through a small interface such as `RefusalReply`; they are not exceptions. Give each refusal reason a code-table key in its own namespace (`<entity>.refused.<REASON>`), generated from the reason enum and flagged as carrying data; the code-table test exempts that namespace from the bundle check and asserts one unique code per reason.
+- **Required bare statuses** (a 401 that makes the app log out) are produced by the builder, `errors.bare(status, key, cause)`: it logs like any error and returns no entity. The filter leaves a no-entity status alone, and a filter test pins this.
 - **Successes**: a route whose contract already is the envelope builds it in its resource and the filter leaves it; other successes are wrapped as `{success:true, code:<ok>, data}`.
 - **First invalid field wins** comes from validation, not from the filter: the record's group sequence leaves exactly one violation (validation reference, section 10).
-- **A shared envelope library** is resolved like the organization's other internal libraries: pin its group to the internal repository so no public repository can serve it, and read the repository credentials from properties or the environment, never from the build file. Gradle sketch:
-
-```groovy
-repositories {
-    mavenCentral()
-    exclusiveContent {
-        forRepository { mavenLocal() }                                   // a local publish first, if the team works that way
-        forRepository { maven { url = '<internal-snapshots-url>'; credentials(PasswordCredentials) { /* from gradle properties */ } } }
-        filter { includeGroup '<org>.appenvelope' }                      // and the other internal groups
-    }
-}
-```
+- **A shared envelope library** is resolved like the organization's other internal libraries; see "Repositories and credentials" in `references/testing-and-build.md`.
 
 Tests: section 12. Moving an existing service onto this without changing its wire: `references/migration.md`.
 
@@ -480,7 +497,7 @@ public class ExceptionMappers {
 ```
 
 - `ViolationEntries.of` and `MismatchedInputs.field` are the bodies of the Jakarta mappers moved to static helpers, so both forms share them. `status` and `errorOf` are the same static tables.
-- Whether a `@ServerExceptionMapper` for `MismatchedInputException` or `ConstraintViolationException` takes precedence over Quarkus's built-in mappers for them is version behavior; the wrong-type and violation integration tests show it.
+- Quarkus ships `BuiltinMismatchedInputExceptionMapper`. A mapper for exactly `MismatchedInputException` keeps the precedence described in section 6. If the service maps `JsonMappingException` as a whole, disable the built-in one, or the more specific built-in mapper answers first: `quarkus.rest.exception-mapping.disable-mapper-for=io.quarkus.resteasy.reactive.jackson.runtime.mappers.BuiltinMismatchedInputExceptionMapper`. Keep the wrong-type integration test; whether a `ConstraintViolationException` mapper takes precedence over the built-in one is shown by the violation integration test.
 - Wrapped exceptions: Quarkus REST's `@UnwrapException` lets a mapper match the cause of a wrapper type. Its default strategy, `UNWRAP_IF_NO_MATCH`, unwraps only when no mapper exists for the wrapper or any of its supertypes, so with a `Throwable` catch-all it never unwraps; use `strategy = ExceptionUnwrapStrategy.UNWRAP_IF_NO_EXACT_MATCH` (Quarkus REST guide, "Exception mapping"; check the attribute exists in the project's Quarkus version).
 - Reactive services: a Mutiny `CompositeException` wraps several failures. Unwrap it to the first cause that has a mapper and delegate through `ErrorResponses`; do not keep a second copy of the status table in the composite mapper.
 
@@ -508,9 +525,16 @@ Older boilerplate versions of this pattern carry defects. When you find one in a
 | `@RequestScoped` on an exception class | An exception is a value, not a bean; the scope does nothing useful and invites injection into it | Plain class |
 | `ResourceBundleUtil.getKeyWithResourceBundleOrThrow` called in a mapper | A mapper that throws loses the answer (at most one mapper runs per request) | Fallback lookup that answers with the key |
 | `@RequestScoped` mappers reading `ContainerRequestContext.getLanguage()` | That is the request entity's language, not `Accept-Language` (`references/request-context-and-support.md`) | `LanguageContext` filled by the request filter |
-| Property path `substring(indexOf('.') + 1)` | `create.body.name` → `body.name`, not the field | Last property-path node |
+| Property path `substring(indexOf('.') + 1)` | `create.body.name` → `body.name`, not the field | Property path after the method and parameter nodes, with `[i]` for a list position (`references/validation-and-mapstruct.md`, section 6) |
 | Interpolator cache keyed by template and locale while filling attributes | Two constraints with one key and different `max` share a message | Cache the bundle text; fill attributes per call |
 | Constraints without `message` keys | Default Hibernate text, not in bundles | `message = ValidationKeyConstant.X` everywhere, enforced by test |
+
+Also avoid:
+- A second kind for a status that already has one.
+- A database outage answered as 500 through the catch-all.
+- An HTTP status stored in the catalogue entry.
+- Assuming every body binds, with no test for a syntactically broken body.
+- Relying on mappers for a failure in a streamed response.
 
 ## 12. Adding an error: checklist and tests
 
@@ -634,7 +658,7 @@ Unit-test the filter with proxies of `ContainerRequestContext`, `ContainerRespon
 | A route whose resource already built the envelope | left alone |
 | A caller that keeps the platform form (staff route, newer app version) | platform body unchanged |
 | A path outside the app routes (health) | left alone |
-| The code table | every key in it is a catalogue key or a validation key present in the bundles; every code is unique |
+| The code table | every key in it is a catalogue key or a validation key present in the bundles (the `refused` namespace is exempt); every code is unique |
 
 ## 13. Upstream (dependency) errors
 
@@ -674,6 +698,8 @@ class PricingAdapter implements PricingPort {
 }
 ```
 
+- Timeouts, retries, outcome types, breakers and header forwarding for the call itself: `references/outbound-clients.md`.
+- The REST client's default exception mapper throws for an HTTP status above 400; the adapter catches that exception and converts it to the 502 kind, with one test per status family. A client method that returns `Response` and handles the status itself sets `quarkus.rest-client.<key>.disable-default-mapper=true`.
 - Which exception a client raises for an error status and for no answer depends on the client (a MicroProfile/Quarkus REST Client, the JDK `HttpClient`, a vendor SDK), its configuration (a `ResponseExceptionMapper`, fault-tolerance annotations) and the version. Verify against the client in use with a test against a stub (an error status, a timeout, a refused connection); the `catch` clauses above are placeholders for that.
 - Never pass the dependency's text through: not as the message, not as an arg, not in a pass-through flag. It may be internal, personal or in another language, and it makes our contract depend on theirs. Pass its status code or its error code as an arg if support needs it; the log line writes numbers and enums.
 - The cause is kept on the exception, so the 5xx log line has the sanitized chain.

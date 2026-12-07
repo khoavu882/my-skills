@@ -1,4 +1,4 @@
-# Lookups and queries: find, get, validate, and which exception
+# Lookups, queries and persistence: find, get, validate, and which exception
 
 The prefix of a lookup says what it does when nothing matches. Callers depend on that, so the same name never throws in one place and returns empty in another. Examples come from an imperative service on Hibernate ORM 7 with the Hibernate annotation processor. For a reactive repo the same rules apply with `Uni<Optional<T>>` and `onItem().ifNull().failWith(...)`.
 
@@ -39,7 +39,8 @@ public interface OrderQueries {
 - A query returns `TypedQuery<T>`, `List<T>` or a record projection; the adapter decides how many rows it wants.
 - Reads select plain values or record projections, not entities, so nothing read is managed or dirty-checked. Writes and locking reads use entities.
 - Use `@Find` for a simple by-key lookup if the repo uses it; follow the repo.
-- Reads that decide something (an order by reference just before it is shipped) go to the primary; mark them as the repo does (a read-routing qualifier, for example).
+- Queries are built only in the typed query interfaces. An architecture rule bans `create*Query` and string-built HQL outside the query package.
+- Uniqueness: let the database key refuse a duplicate and translate the named constraint into the specific `*TakenException`. Never pre-read to check: two requests both pass the pre-read, and the second fails as a 500.
 
 Panache or Jakarta Data repos: same naming contract; `findByIdOptional`, `find(...).firstResultOptional()` back a `find*`, never a `get*`.
 
@@ -64,9 +65,87 @@ public class OrderJpaRepository implements OrderRepository {
 }
 ```
 
-- `getResultList().stream().findFirst()` instead of `getSingleResult()`: no `NoResultException` / `NonUniqueResultException` to translate.
-- `PersistenceFailures.locking(row, statement)` turns MySQL 1205 (lock wait timeout) and 1213 (deadlock) into the domain `RowLockTimeoutException(row, cause)`; anything else is rethrown. A named unique-key violation becomes the specific domain `*TakenException` in the adapter that knows the key name.
+- `getResultList().stream().findFirst()` instead of `getSingleResult()`: no `NoResultException` / `NonUniqueResultException` to translate. Returning `Optional<T>` straight from a query method is fine when its WHERE clause names a unique key; otherwise return `List<T>` and let the adapter choose.
+- `PersistenceFailures.locking(row, statement)` turns MySQL 1205 (lock wait timeout) and 1213 (deadlock) into the domain `RowLockTimeoutException(row, cause)`; anything else is rethrown. Guarded UPDATEs and INSERTs also wait on row locks and can deadlock: wrap them too, or translate 1205 and 1213 found anywhere in the cause chain at one shared point, so a lock wait never answers 500. A named unique-key violation becomes the specific domain `*TakenException` in the adapter that knows the key name.
+- A locking query that returns an entity already loaded in the same persistence context hands back the managed instance with its old state. When the row may have been read earlier in the transaction, lock with `entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE)` and test the read-then-lock case.
 - The adapter maps entity → domain/view; entities never leave the adapter.
+
+## Primary and replica reads
+
+- One named persistence unit per datasource, and every injection point names its unit.
+- Replica reads live in their own query interfaces (`OrderReadQueries`) that hold no write and no lock.
+- A read that decides a write (a lookup before a reserve, a count that gates a limit, a read-back) runs on the primary.
+- A state-changing use case never reaches a replica read port, and one transaction stays on one unit.
+- A read port (`OrderReadPort`) returns records (`OrderSummaryView`). Only the writer repository port returns aggregates, so an aggregate loaded from a replica can never be changed and saved.
+- Architecture tests enforce each rule.
+
+## Transactions (imperative)
+
+- Persistence adapters are `@Transactional(MANDATORY)`, so a write outside a transaction fails loudly.
+- The entry use case opens no transaction (`NEVER` where no caller may wrap it).
+- Outbound calls run before the write (inputs) or after commit (events, cache eviction).
+- Each write is a `REQUIRES_NEW` method on its own bean, because a self-call bypasses the interceptor.
+- A unique-key race is retried once in a new transaction.
+- A read-only use case is `SUPPORTS`.
+- Set `quarkus.transaction-manager.default-transaction-timeout` (default `60S`) to the request budget.
+
+The Quarkus guide suggests the endpoint as the boundary; this pattern keeps resources thin, so the boundary is the write bean. No connection waits on the network, and a write never runs half outside a transaction.
+
+```java
+@ApplicationScoped
+public class PlaceOrderService implements PlaceOrderUseCase {
+    @Transactional(Transactional.TxType.NEVER)
+    public OrderResult place(PlaceOrder command) {
+        PriceQuote quote = pricing.getQuote(command);      // input: before any transaction
+        OrderResult result = write.place(command, quote);  // REQUIRES_NEW, own bean; appends to the outbox if the event must not be lost
+        cache.evict(result.orderId());                     // after commit
+        return result;
+    }
+}
+@ApplicationScoped
+public class PlaceOrderWrite {
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public OrderResult place(PlaceOrder command, PriceQuote quote) { ... }
+}
+```
+
+## Isolation, waits and locks
+
+- State the primary datasource's isolation level in configuration (see the datasource config reference of the project's version) and check locking reads against that level; snapshot and gap-lock behaviour differ between levels.
+- MySQL has no `FOR UPDATE WAIT n`: set the lock wait as a driver session variable.
+- Set a socket timeout; a JDBC driver can wait forever by default.
+- A state move can be one guarded UPDATE (`... WHERE id = :id AND status = :from`) that returns the rows changed: 1 means applied, 0 means refused.
+- A counter moves by `SET n = n + 1 WHERE n < :limit`.
+- Write down the lock order for transactions that lock several rows, and keep to it.
+
+## Claiming rows for a job
+
+- Read a page of due ids without a lock.
+- Lock each one by primary key with `FOR UPDATE SKIP LOCKED` (native SQL, since JPQL has none), each in its own `REQUIRES_NEW` transaction.
+- An item that fails is skipped for the rest of the run.
+- Read `n + 1` to know whether more are due.
+
+```sql
+SELECT id FROM customer_order WHERE status = 'PENDING' AND expires_at < :now ORDER BY expires_at, id LIMIT :n;
+-- per id, own transaction:
+SELECT * FROM customer_order WHERE id = :id AND status = 'PENDING' FOR UPDATE SKIP LOCKED;
+```
+
+## Lists and N+1
+
+- Entities map no associations, and related rows load in one `IN` query per relation, grouped in memory.
+- An integration test asserts the statement count of each list read, with `quarkus.hibernate-orm.statistics=true` in the test profile. Each hot query has a plan test (expected key, no full scan, no filesort).
+- Never page over a collection fetch; page the ids first.
+- Every list endpoint is bounded. Customer-facing lists use keyset paging: the cursor is the last row's sort key with a unique tiebreak, and reading `limit + 1` finds the next page. The page size is clamped, and the answer reports the size it applied. No COUNT per page unless the contract needs one. Offset paging only for small admin lists.
+
+## Schema and pool
+
+- Migrations own the schema. Set `quarkus.hibernate-orm.schema-management.strategy=none` in every packaged profile. The strategy defaults to `none`, but Dev Services switches it to `drop-and-create` when no schema-managing extension is present. The key is named differently in older Quarkus releases: read the project's config reference.
+- Migrate at start only in dev and test. With a replica, Flyway runs on the primary only (`quarkus.flyway.<datasource>.migrate-at-start`). Tests validate the mapping against the migrated schema.
+- Set `quarkus.datasource[.<name>].jdbc.max-size` for each datasource (default 50), so that pods times max-size stays within the database or proxy limit.
+- Turn on connection leak detection in dev and test (`leak-detection-interval`).
+- Leave `validate-on-borrow` off, as the Quarkus guide advises, and rely on idle validation, unless a failover test shows failed requests; then enable it for that datasource only.
+- When the pool is full while the database is idle, look for threads holding connections without running SQL (outbound calls inside a transaction). With virtual threads, the pool becomes the bottleneck.
 
 ## Application: case by case
 
@@ -121,6 +200,18 @@ if (!payability.getPayability(latest.invoiceUuid(), customerId).payable()) {
 | A row that must exist is missing, two rows where one is allowed, an impossible state | `InternalServerErrorException` (cause wrapped) or `IllegalStateException` | 500 | `system.internal_server_error` |
 
 Decide 404 vs 400 by where the id came from: the resource the URL names (404) versus a value the caller passed to qualify the request (400). Decide 409 vs 400 by whether a retry with the same input could ever succeed after the state changes (409) or never (400).
+
+## Avoid
+
+- A pre-read uniqueness check with no handling of the key violation.
+- HQL built in a `StringBuilder` ("WHERE 1=1").
+- `drop-and-create` in the main configuration.
+- Counting rows by loading the list.
+- Answering a page size that was never applied.
+- Translating lock timeouts only around the SELECT.
+- Comments about snapshot semantics with no isolation level pinned.
+- `persist(); flush();` per item in a loop.
+- `setMaxResults` over a collection `JOIN FETCH`.
 
 ## Tests
 
