@@ -39,7 +39,7 @@ For a local checkout use `agy plugin install ./my-skills`. Check a checkout with
 
 | Skill | What it does |
 | --- | --- |
-| [`skills/quarkus-rest-service`](skills/quarkus-rest-service/SKILL.md) | Build, change or review Quarkus REST services: resources and use cases, find/get/validate lookups, the error catalogue and exception mappers, message bundles, Bean Validation, MapStruct mapping, legacy envelopes and tests. |
+| [`skills/quarkus-rest-service`](skills/quarkus-rest-service/SKILL.md) | Build, change or review Quarkus REST services: resources and use cases, entities and transactions, find/get/validate lookups, the error catalogue and exception mappers, message bundles, Bean Validation, MapStruct mapping, Kafka/outbox and jobs, cache, configuration, outbound clients, legacy envelopes and tests. |
 
 ## Layout
 

@@ -30,6 +30,42 @@
       "prompt": "This Quarkus service answers a mobile app in a legacy envelope with one int code per field, first invalid field wins. Its mappers parse JsonNode bodies by hand and its exception mapper hard-codes 'Invalid request'. Bring its validation and error handling onto this pattern without changing the app wire.",
       "expected_output": "Starts by freezing the wire: characterization tests per route, green on the old code (each field's code for absent, JSON null, wrong type, boundary; two bad fields answer the first one's code; missing body; non-object body; unknown and malformed lenient members), asserting status and the envelope's code/readableCode/success. Adds quarkus-hibernate-validator if missing. Replaces the hand parsers with typed request records whose type-sensitive components are JsonNode, validated by small null-tolerant constraints (@WholeNumber(min), @Text(max), @EnumName(enumClass), @UuidText) with @Present for required members, noting that an absent member is Java null and JSON null is NullNode so @NotNull alone is not enough; one marker group per field in contract order in @GroupSequence on the record ending with the record class, so validation stops at the first failing group; @GroupSequenceProvider with DefaultGroupSequenceProvider for conditional rules; lenient members converted in the mapper; the absent body validated as an empty record through the injected Validator, throwing ConstraintViolationException. Field keys become validation keys <entity>.<field>.invalid in the validation bundles with the same key strings. Error side: catalogue and bundles, ErrorResponses, thin mappers that always return the platform body (5xx included), a Throwable catch-all, no hard-coded 'Invalid request'. The legacy envelope stays as one response filter that runs last and reads the platform body: errors[0].key looked up in a code table keyed by key string (validation and catalogue keys), an unknown key passed as null so the status family decides, the message copied only for 4xx, bare statuses and refusals handled in the filter and tested. Finishes by re-running the frozen tests unchanged and listing behavior frozen as-is for the owner.",
       "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Add a Kafka consumer and a producer to this Quarkus order service: when an order is placed, publish an OrderPlaced event that must not be lost, and consume PaymentConfirmed events that update the order. Show the delivery design, the consumer and the failure handling.",
+      "expected_output": "Outbox: the event row appended by a @Transactional(MANDATORY) appender in the same transaction as the state change, unique event_id, a relay claiming due rows with FOR UPDATE SKIP LOCKED in its own short transaction and publishing outside it, at-least-once so the consumer is idempotent on event id; aggregate id as record key. Consumer adapter opens no transaction and calls one use case, validates the payload with the injected Validator (invalid is a bad message to the dead letter, no retry; our own fault retried or held), every path acks or nacks, @Blocking for database work, explicit failure-strategy per incoming channel (default fail stops the app), dead letter stored with reason, topic, partition, offset and no payload values in logs. No Kafka publish inside the database transaction.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Add a job to this Quarkus service that expires unpaid orders after 30 minutes. The service runs as several pods. Show the job, the use case and the query.",
+      "expected_output": "A thin @Scheduled adapter in adapter/in/scheduler calling one use case; concurrentExecution = SKIP only stops overlap on one instance, so the work is claimed in the database: read a page of due ids without a lock, lock each by primary key with FOR UPDATE SKIP LOCKED in its own REQUIRES_NEW transaction, a failed item skipped for the rest of the run, now taken once per run. The `every` setting is off in the test profile with the use case driven directly, a concurrent-claim test, no per-instance alerting.",
+      "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "This Quarkus service needs a cache for product catalogue lookups and a few new settings (TTL, max retries, a vendor API key). Show how to cache and how to configure it.",
+      "expected_output": "A typed ProductCatalogueCache port in application.port.out with an adapter in adapter.out.cache and a three-state lookup (hit, miss, unavailable; only a real miss is filled); the cache is optional and a store failure never fails the caller; TTL from config, key with namespace and format version, invalidation after commit; not used for money, limits or per-customer state that decides a write. Settings as an @ConfigMapping with @WithDefault as the only place for defaults, constraints with validation keys checked at start, the API key typed Secret<T> and supplied by environment with no default in the prod profile, no ConfigProvider.getConfig() or @ConfigProperty beside it.",
+      "files": []
+    },
+    {
+      "id": 9,
+      "prompt": "Write the adapter that calls a third-party pricing API over HTTP from this Quarkus service. It is on the request path and the API is sometimes slow. Cover timeouts, retries and how failures reach the caller.",
+      "expected_output": "Framework REST client with configKey and explicit connect and read timeouts per client sized to the request budget; failures translated in the adapter (default exception mapper throws above 400 and is caught, or disable-default-mapper) to BadGatewayException for an unusable answer and ServiceUnavailableException for no answer, never passing the dependency's text through; retry only idempotent calls; a typed outcome (accepted, refused, not sent, no answer, unreadable) for a non-idempotent write so an unknown outcome is held, not retried; a circuit breaker only if the dependency can hang and it sits on the call that throws; only contract headers forwarded, trace context propagated; stub-server tests for error status, slow answer, refused connection and unreadable body rather than a mock that throws.",
+      "files": []
+    },
+    {
+      "id": 10,
+      "prompt": "Set up the test layout and the build gates for a new Quarkus service. It has unit tests, @QuarkusTest tests that need a database, and end-to-end tests against a running stack.",
+      "expected_output": "Source sets test, intTest and e2eTest, none called integrationTest because the Quarkus Gradle plugin owns src/integrationTest and quarkusIntTest for @QuarkusIntegrationTest; an ArchUnit suite from the start (domain allow-list, no jakarta.ws.rs in application, no field injection, entities without equality, queries only in query interfaces, consumers and jobs open no transaction); refused-start, stub-server, concurrent-claim, statement-count and drift tests; production database engine, few test profiles; version catalog and one convention plugin for gates, coverage through the Quarkus JaCoCo extension with generated classes excluded, a coverage floor that only rises, no mavenLocal in shared builds, HTTPS internal repository with credentials from properties or environment.",
+      "files": []
+    },
+    {
+      "id": 11,
+      "prompt": "Model an Order aggregate and its persistence for this Quarkus service: the entity, the repository adapter, a status enum, a JSON column of order lines, and a use case that places an order after calling a pricing service.",
+      "expected_output": "Order aggregate with create and restore factories, state moves that throw a DomainException, no public setters, a Money value record guarding its invariant; OrderEntity in adapter/out/persistence/entity with class-level @Getter, @Setter only on written fields, protected constructor, no @Data/@ToString/@EqualsAndHashCode, @Version, other aggregates by id with no associations, @Enumerated(STRING); the JSON column mapped as String and converted through one codec into a persistence-package record holding no domain enum; a Clock from config/bean. Use case with @Transactional(NEVER) calling pricing before the write, the write in a REQUIRES_NEW method on its own bean, adapters MANDATORY, cache eviction after commit; a unique-key race handled by the database key.",
+      "files": []
     }
   ]
 }

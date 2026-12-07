@@ -1,6 +1,6 @@
 ---
 name: quarkus-rest-service
-description: "Build, change, or review Quarkus REST services: endpoints, application/use-case structure, persistence queries and find/get/validate lookups, the error catalogue and exception mappers, message bundles, Bean Validation, mapping, upstream client errors, legacy app envelopes, configuration, and tests. Use whenever a request involves Quarkus REST resources, request validation, exception mapping, i18n error messages, an app wire contract with fixed error codes, moving an existing service's error handling or validation onto a cleaner pattern without breaking consumers, or a Quarkus build/test workflow, even if the user does not name the pattern."
+description: "Build, change, or review Quarkus REST services: endpoints, application/use-case structure, entities and transactions, persistence queries and find/get/validate lookups, the error catalogue and exception mappers, message bundles, Bean Validation, mapping, Kafka/outbox and scheduled jobs, cache, configuration, REST client timeouts and upstream client errors, legacy app envelopes, and tests. Use whenever a request involves Quarkus REST resources, request validation, exception mapping, i18n error messages, an app wire contract with fixed error codes, moving an existing service's error handling or validation onto a cleaner pattern without breaking consumers, or a Quarkus build/test workflow, even if the user does not name the pattern."
 ---
 
 # Quarkus REST service
@@ -25,6 +25,14 @@ Build Quarkus services in the target repository's architecture and version. The 
 
 Imperative (Hibernate ORM over JDBC, blocking REST) and reactive (Hibernate Reactive, `Uni`/`Multi`) are separate models. Detect which one the repo uses and keep it end to end. See `references/reactive-vs-imperative.md`.
 
+## Domain model and persistence
+
+Details: `references/class-structure.md` (domain, entities), `references/lookup-and-query.md` (queries, transactions).
+
+- **Aggregates guard themselves** (`create`/`restore` factories, no public setters). JPA entities live in the persistence adapter, hold other aggregates by id, use `@Enumerated(STRING)` and a `@Version` where two requests can write.
+- **Transactions.** Adapters `MANDATORY`, the entry use case opens none, each write is a `REQUIRES_NEW` method on its own bean, outbound calls stay outside. Replica reads never decide a write.
+- **Queries.** Typed query interfaces only; the database key refuses duplicates; lists are bounded and keyset-paged; no N+1; migrations own the schema; the pool is sized per pod.
+
 ## Lookups: find, get, validate
 
 The method name states what happens when nothing matches, and callers rely on it.
@@ -43,13 +51,13 @@ Ports and adapters expose `find*`; the application service turns absence into a 
 Details and code: `references/error-handling.md`; request filter and helpers: `references/request-context-and-support.md`.
 
 - **Catalogue.** Every caller-visible error is an `ErrorsEnum` entry implementing `AppError`, key `<entity>.<action>` (snake_case), which is also its bundle key. The entry holds no status and no text.
-- **Kind decides status.** An abstract `ServiceException(AppError, [Throwable cause], Object... args)` has one subclass per answer: 400, 404, 409, 429, 500, 502, 503. One static `status(Class)` table maps them; an unknown kind is 500, because a defect is never the caller's fault.
+- **Kind decides status.** An abstract `ServiceException(AppError, [Throwable cause], Object... args)` has one subclass per answer: 400, 401, 404, 409, 429, 500, 502, 503 (never two kinds for one status). One static `status(Class)` table maps them; an unknown kind is 500, because a defect is never the caller's fault.
 - **Domain exceptions carry data only.** A `sealed` `DomainException` is translated in one exhaustive `switch` with no `default`, so a new one does not compile until it is mapped.
 - **One builder, thin mappers.** `ErrorResponses` builds every answer; each mapper only picks status and key. Infrastructure: database connection failure → 503 `system.database_unavailable`; a JTA `RollbackException` → its cause's answer or 500 without its message; the REST layer's 404/405/415 → `WebApplicationExceptionMapper` with the body; a catch-all on `Throwable` → 500.
 - **Upstream errors are ours.** The outbound adapter turns a dependency failure into `BadGatewayException` (answered but unusable, `<dependency>.<operation>_failed`) or `ServiceUnavailableException` (no answer, timeout, circuit open, `<dependency>.unavailable`). The dependency's text never reaches the caller.
 - **Body.** `{"errorId": "<trace id or one UUID per request>", "errors": [{"path"?, "key", "message"}]}`.
 - **Messages from bundles only**, positional `%1$s`, strict UTF-8, no JVM-locale fallback. A missing key answers with the key and logs once, so a bundle gap never becomes a 500.
-- **Logs never leak.** 5xx at ERROR with a sanitized stack trace (no messages); everything else one WARN line. Args are logged only as ids, numbers, enums or times.
+- **Logs never leak.** 500 at ERROR with a sanitized stack trace (no messages); a retryable 502/503 and everything else one WARN line, 502/503 with a counter. Args are logged only as ids, numbers, enums or times; spans, MDC and adapters carry no messages or personal data.
 - **Language is resolved, never refused**: `?language`, then `Accept-Language`, then the configured default, set once by a request filter. `ContainerRequestContext.getLanguage()` is the request entity's language, not the one the caller accepts.
 - **Mapper API.** Jakarta `ExceptionMapper` or Quarkus `@ServerExceptionMapper` methods in one class outside the resources: pick one per service, follow the repo's, delegate both to `ErrorResponses`.
 - **Legacy wire envelopes wrap at the end.** Everything up to the mappers stays this contract and always produces the platform body, a 5xx included. One response filter that runs last turns the finished body into the legacy envelope: key → code table keyed by key string, an unknown key passed as null so the status family decides, the message copied only for 4xx.
@@ -63,8 +71,15 @@ Details and code: `references/validation-and-mapstruct.md`. Needs the `quarkus-h
 - **One `AppMessageInterpolator` CDI bean**, filling only `{min}`, `{max}`, `{value}`, `{regexp}`; no `${...}` expressions, never the rejected value.
 - **Bind typed, validate declaratively.** `@BeanParam` records with `@Valid`; bodies as `@Valid @NotNull(message = REQUEST_BODY_INVALID)` records; typed fields so a wrong type answers `system.bad_request` with `path`.
 - **Fixed wire contracts stay Bean Validation.** When a consumer wants one code per field, the first invalid field in the contract's order, and a wrong type answered with the field's own key: type those components `JsonNode` with small null-tolerant constraints (`@WholeNumber`, `@Text`, `@EnumName`, `@UuidText`, `@Present` for required); one group per field in a `@GroupSequence` on the record; `@GroupSequenceProvider` for conditional rules; lenient members converted in the mapper; an absent body validated as an empty record. No hand-parsing with `if` chains. Freeze the wire with characterization tests first.
-- **Violation answer**: 400, one entry per violation, `path` = last property-path node, `key` = template, `message` = interpolated, sorted.
-- **Non-request input** (vendor answers, messages, config) is validated with the injected `Validator` at that adapter, not with `@Valid` on service methods (Quarkus answers those as 5xx).
+- **Violation answer**: 400, one entry per violation, `path` = property path after the method and parameter nodes with `[i]` for list positions (`items[2].sku`), `key` = template, `message` = interpolated, sorted.
+- **Non-request input** (vendor answers, messages) is validated with the injected `Validator` at that adapter, not with `@Valid` on service methods (Quarkus answers those as 5xx). Config is validated by keyed constraints on the `@ConfigMapping`, checked at start, never by hand in a start-up bean.
+
+## Messages, cache, configuration, outbound calls
+
+- **Kafka and jobs** (`references/messaging-and-jobs.md`): an outbox for events that must not be lost; consumers idempotent on the event id, every path acks or nacks, an explicit failure strategy; jobs are thin adapters that claim work in the database.
+- **Cache** (`references/cache.md`): an optional typed port with hit, miss and unavailable; TTL on every cache; never money, holds or limit counters.
+- **Configuration** (`references/configuration.md`): `@ConfigMapping` is the one API, defaults only in `@WithDefault`, `${VAR}` without default in prod, secrets typed `Secret<T>`.
+- **Outbound clients** (`references/outbound-clients.md`): explicit timeouts, retry only idempotent calls, a typed outcome when the result may be unknown, the REST client's default mapper handled.
 
 ## Bringing an existing service onto the pattern without changing its wire
 
@@ -79,11 +94,11 @@ Details: `references/migration.md`.
 
 ## Mapping
 
-Use the repo's mapper strategy (MapStruct with a shared config and CDI component model, or handwritten). Inject mappers; never `Mappers.getMapper`.
+A new service uses MapStruct with one shared `@MapperConfig` (CDI component model, `unmappedTargetPolicy = ERROR`, constructor injection); a repo that maps by hand keeps it, with round-trip tests. Inject mappers; never `Mappers.getMapper`. A mapper only maps.
 
 ## Build and verification
 
-Use committed wrappers and the repository's CI tasks: `./mvnw test` / `./gradlew test`, then `./mvnw verify` or `./gradlew check`/`build` as the repo defines them. Integration tests may need local services and a separate source set. Keep format, static-analysis and coverage gates; never lower a threshold to pass.
+Use committed wrappers and the repository's CI tasks: `./mvnw test` / `./gradlew test`, then `./mvnw verify` or `./gradlew check`/`build` as the repo defines them. Source sets: `test` (unit and architecture, no container), `intTest` (`@QuarkusTest`), `e2eTest`; never call one `integrationTest`. A new service starts with an ArchUnit suite. Keep format, static-analysis and coverage gates; never lower a threshold to pass. Details: `references/testing-and-build.md`.
 
 Every new error or constraint needs the bundle-key tests passing, a unit test of the throw site's kind and key, and an integration test of status, `key`, `path` and localized `message` where the endpoint is new.
 
@@ -97,9 +112,14 @@ Apply unless the target repository or the user says otherwise: focused diffs, no
 - `references/validation-and-mapstruct.md`: keys, interpolator, binding, custom constraints, violation mapper, non-request validation, MapStruct, tests, fixed wire contracts (section 10).
 - `references/request-context-and-support.md`: request filter, `LanguageContext`, trace id, `ResourceBundleUtil`, `UTF8Control`, `LoggedValues`, `SanitizedCause`.
 - `references/migration.md`: the six-step move of an existing service, wire frozen.
-- `references/lookup-and-query.md`: find/get/validate, typed queries, repository adapters, the throw table.
-- `references/class-structure.md`: hexagonal layout and where each type lives.
+- `references/lookup-and-query.md`: find/get/validate, typed queries, repository adapters, transactions, claims, lists, schema and pool, the throw table.
+- `references/class-structure.md`: hexagonal layout, domain model, entities, and where each type lives.
+- `references/configuration.md`: defaults, profiles, secrets, validated mappings.
+- `references/messaging-and-jobs.md`: outbox, consumers, dead letters, scheduled jobs.
+- `references/cache.md`: cache port, what not to cache, Quarkus cache annotations.
+- `references/outbound-clients.md`: timeouts, retries, outcomes, propagation.
+- `references/testing-and-build.md`: source sets, required tests, architecture rules, build gates.
 - `references/reactive-vs-imperative.md`: model detection, transactions, build and test boundaries.
 - `references/official-quarkus.md`: official docs, version checks, Quarkus Agent MCP.
 
-Compile and test against the target project's Quarkus version and extensions; examples are shapes, not code to paste blindly.
+Each reference ends with an Avoid list. Compile and test against the target project's Quarkus version and extensions; examples are shapes, not code to paste blindly.
