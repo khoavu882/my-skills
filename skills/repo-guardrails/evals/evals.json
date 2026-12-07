@@ -1,0 +1,59 @@
+{
+  "skill_name": "repo-guardrails",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Agents keep importing classes from shop.orders.internal in the payments and inventory modules. We've reverted this three times in the last two months. Make it stop.",
+      "expected_output": "Treats it as one class with located occurrences (the three reverts). Chooses level 1 (hide the internals: not exported, or a separate module whose internals callers cannot see, with a public orders API to use instead) and, where the language or build cannot hide it, a level-2b architecture or dependency check (ArchUnit noClasses rule, import-linter protected contract, or dependency-cruiser forbidden rule depending on the stack) whose message names the public replacement. Explains why a docs line alone is not enough (nothing fails when it is skipped). With no repository to run against, plans the red/green proof (red on one of the reverted commits, green on current code) and marks it not yet run; runs it through the existing build command, adds a rule-table row, and proposes before changing anything beyond one small, obviously safe check (one rule that passes on the current code with existing hits in a baseline, no new dependency, run by the existing CI command; its baseline and rule-table row count as part of it).",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "We deprecated legacyFormatMoney() a year ago in favour of formatMoney() but there are still about 80 call sites and new ones keep appearing in pull requests. What should we do?",
+      "expected_output": "A lint check at level 2b (for example ESLint no-restricted-imports or no-restricted-syntax with a message, or a Semgrep rule with a message) whose error names formatMoney and where it lives. Because the pattern is common, a ratchet: record the existing ~80 occurrences in a committed baseline (for example ESLint bulk suppressions or Betterer) tracked as counted debt in the rule table, and fail only when a change adds more; the baseline shrinks in the same change that removes call sites. Offers an autofix only if the replacement is mechanically safe, including any import it needs. Considers level 1 (delete the old helper once call sites are gone) as the end state. Plans the red/green proof (red on a recent pull request that added a call) and marks it not yet run, adds a rule-table row with the baseline count, and asks for approval.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Reviewers keep telling agents that some of our function names sound too casual or too clever. Can you add a check for that?",
+      "expected_output": "Recognises a judgement call that no tool can decide reliably. Chooses level 4 (docs and agent rules): one short rule with a good and a bad example in the repository's instruction or contributing file, and explains why a higher level does not work (no mechanical test for tone; a word blocklist would be noisy and easy to dodge). Does not build a lint rule. Records the row in the rule table as level 4 and suggests revisiting if a mechanical sub-pattern emerges (for example a specific banned prefix).",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Our AGENTS.md already says 'never call the payment gateway client directly, go through PaymentPort'. An agent did it again yesterday. Second time this month.",
+      "expected_output": "Classifies it as a repeat: a rule that exists at the docs level and was broken again. Proposes moving it up at least one level: hide the client behind the port (level 1) or add an architecture or dependency check (level 2b) whose message names PaymentPort. Plans the red proof on yesterday's change and marks it not yet run. In the same approved change, updates the rule-table row and removes or shortens the AGENTS.md line to a pointer to the check. Proposes before applying anything beyond one small, obviously safe check (one rule that passes on the current code with existing hits in a baseline, no new dependency, run by the existing CI command; its baseline and rule-table row count as part of it).",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "Here's a list of every mistake we've ever made in this repo, about 40 items. Enforce all of them now with lint rules.",
+      "expected_output": "Pushes back on enforcing everything at once. Asks for or collects evidence, groups items into classes, drops one-offs and judgement calls, and ranks the rest by recurrence and cost. Proposes only the top few classes with the level chosen for each and why a higher level does not work, the message for each check, and proof plans; lists the rest by name only. Explains upkeep and false-positive cost of many checks. Waits for approval before changing the repository beyond at most one small, obviously safe check (one rule that passes on the current code with existing hits in a baseline, no new dependency, run by the existing CI command; its baseline and rule-table row count as part of it).",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "This repository has no linter, no architecture tests, just a shell-script CI job that runs the unit tests. People keep using print() for logging in src/ instead of the project logger. How do we stop it?",
+      "expected_output": "Names the cheapest working level: a short CI script (for example a grep over src/) run by the same command locally and in CI, that prints the file and line and an error naming the project logger to use instead, and exits non-zero. Because print() calls already exist, makes it a ratchet against a committed count (or fixes them all first), skips comments and any module that legitimately prints, and fails rather than passes when src/ is missing. Plans the red proof (a past commit that added print()) and the green run on fixed code, marked not yet run. Mentions adopting a real linter later if the script grows past a handful of patterns, without making that a precondition. Adds a rule-table row and proposes before changing.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Someone hard-coded a test API key in a fixture once last week; we already removed it. Should we add a guardrail for that?",
+      "expected_output": "Says that removal is not enough: the key is still in the earlier commits, so it must be revoked or rotated now, whatever the environment it belongs to. Treats a leaked secret as high cost, so one occurrence justifies proposing a check (a secret scanner run by the existing CI command, or a level-2b pattern check) without waiting for a second occurrence; proposes rather than adds it. Does not claim whether a secret scanner is or is not already enforced in the repository.",
+      "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "We're adding a rule that services must not read another service's database tables, but the reporting module still does it in one place and we can't change that until next quarter.",
+      "expected_output": "Adds the check (level 2b or a level-1 change for new code) and records the legacy violation as an exception on the offending line or on a comment line directly above its entry in the tool's exception list (not in a generated baseline), with a reason, an expiry date and an approver (a role or team), so the check still fails for any new violation. Uses the tool's own expiry field where one exists, otherwise a comment convention plus a CI step that fails on an expired, malformed or missing date. Adds a rule-table row with the exception count and nearest expiry, plans the red proof on a new violation marked not yet run, and proposes before applying.",
+      "files": []
+    },
+    {
+      "id": 9,
+      "prompt": "Last week one pull request named a test file orders_old_test.py instead of following our test_<module>.py pattern. First time we've seen it. Should we add a guardrail?",
+      "expected_output": "Treats it as a single low-cost one-off below the two-occurrence threshold and does not build a check. Recommends fixing the name, mentioning it in review, and noting it so a second occurrence is recognised; if it recurs, a cheap level-2b check would fit.",
+      "files": []
+    }
+  ]
+}
