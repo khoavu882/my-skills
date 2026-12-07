@@ -1,0 +1,75 @@
+# my-skills
+
+A collection of [Agent Skills](https://agentskills.io/specification) that installs as a plugin in
+three harnesses: Claude Code, OpenAI Codex CLI and Google Antigravity (`agy`). Each skill lives
+once under `skills/<name>/`; every harness manifest points at that directory.
+
+## Install
+
+### Claude Code
+
+```bash
+claude plugin marketplace add khoavu882/my-skills
+claude plugin install my-skills@khoavu882-skills
+```
+
+Inside a session the same steps are `/plugin marketplace add khoavu882/my-skills` and
+`/plugin install my-skills@khoavu882-skills`. Skills are namespaced by the plugin, for example
+`/my-skills:quarkus-rest-service`.
+
+### Codex CLI
+
+```bash
+codex plugin marketplace add khoavu882/my-skills
+codex plugin add my-skills@khoavu882-skills
+```
+
+Start a new session afterwards. The plugin can also be installed from the `/plugins` browser.
+
+### Antigravity (`agy`)
+
+```bash
+agy plugin install https://github.com/khoavu882/my-skills
+```
+
+For a local checkout use `agy plugin install ./my-skills`. Check a checkout with
+`agy plugin validate --strict ./my-skills`.
+
+## Skills
+
+| Skill | What it does |
+| --- | --- |
+| [`skills/quarkus-rest-service`](skills/quarkus-rest-service/SKILL.md) | Build, change or review Quarkus REST services: resources and use cases, find/get/validate lookups, the error catalogue and exception mappers, message bundles, Bean Validation, MapStruct mapping, legacy envelopes and tests. |
+
+## Layout
+
+```
+skills/<name>/            one canonical copy of each skill (SKILL.md, references/, evals/)
+.claude-plugin/           Claude Code plugin.json and marketplace.json
+.codex-plugin/            Codex plugin.json
+.agents/plugins/          Codex marketplace.json
+.antigravity-plugin/      Antigravity plugin.json
+scripts/validate.mjs      manifest, version and frontmatter checks (also run in CI)
+docs/HARNESSES.md         the format each harness uses, with sources
+```
+
+## Add a skill
+
+1. Create `skills/<name>/SKILL.md`. The directory name is the skill name: lowercase letters, digits
+   and single hyphens, at most 64 characters. Frontmatter needs `name` (equal to the directory) and
+   `description` (1-1024 characters, say what it does and when to use it). Keep `SKILL.md` under 500
+   lines and put detail in `references/`; put test prompts in `evals/evals.json` with a matching
+   `skill_name`.
+2. Add a row to the table above, linking `skills/<name>`.
+3. Add a `CHANGELOG.md` entry and raise `version` in all four manifests to the same value. A new
+   skill is a minor bump.
+4. Run `node scripts/validate.mjs`. With the CLIs installed, also run
+   `claude plugin validate .` and `agy plugin validate --strict .`.
+5. Keep skills generic: no company, project, ticket or person names, internal hosts, local paths or
+   secrets.
+
+No manifest lists individual skills, so nothing else changes.
+
+## License
+
+[MIT](LICENSE)
