@@ -256,7 +256,7 @@ public class ConstraintViolationExceptionMapper implements ExceptionMapper<Const
 - Never `getInvalidValue()`, never `toString()` of the violation.
 - Sorted, so the body is stable across runs.
 - Logged at WARN with the keys only, through `ErrorResponses`.
-- Hibernate ORM's validation mode defaults to `auto`, which behaves as `callback` plus `ddl` when Hibernate Validator is present. An invalid entity at flush therefore throws `ConstraintViolationException` from the persistence layer. Choose `quarkus.hibernate-orm.validation.mode` deliberately. If `callback` stays on, answer a violation whose path has no `PARAMETER` node as 500, not 400: it is a data defect, not caller input.
+- Hibernate ORM's validation mode defaults to `auto`, which behaves as `callback` plus `ddl` when Hibernate Validator is present. An invalid entity at flush then throws `ConstraintViolationException` from the persistence layer, and this mapper would answer it as a 400, as if the caller had erred, although it is a data defect. Choose `quarkus.hibernate-orm.validation.mode` deliberately: `ddl` or `none` turns the flush-time check off (the aggregates and database constraints guard the data), so caller-input validation stays on REST parameters.
 - This mapper replaces Quarkus's built-in violation report for REST parameters. Per the Quarkus validation guide, violations raised anywhere else (service-method validation, return values) are treated as internal errors; keep caller-input validation on REST parameters, and treat any other `ConstraintViolationException` that reaches this mapper as a defect to fix at its source.
 
 ## 7. Input that is not a REST parameter

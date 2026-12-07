@@ -51,7 +51,7 @@ When the use case may go on without the dependency, the port returns an outcome 
 
 - Put a timeout on every call. Add a circuit breaker only on a request-path dependency that can hang and whose failure cascades; add a bulkhead when one slow dependency could take every worker thread, by measurement.
 - The breaker goes on the call that throws, not on an adapter method that already turned the failure into a fallback value, because then the breaker never sees a failure.
-- Interceptor annotations need a call through the CDI proxy. For a self-call use the programmatic guard.
+- Put the guarded call in its own bean or method, so the annotation's boundary is explicit and testable.
 - With fault-tolerance annotations, set each strategy's values explicitly; never retry without a timeout; retry only idempotent calls. Do not rely on defaults.
 
 ## Default exception mapper

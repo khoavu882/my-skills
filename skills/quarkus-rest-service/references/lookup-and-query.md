@@ -81,10 +81,10 @@ public class OrderJpaRepository implements OrderRepository {
 
 ## Transactions (imperative)
 
-- Persistence adapters are `@Transactional(MANDATORY)`, so a write outside a transaction fails loudly.
+- Write and locking adapters are `@Transactional(MANDATORY)`, so a write outside a transaction fails loudly. Read adapters are `SUPPORTS` or carry no annotation: `MANDATORY` on a read fails with `TransactionRequiredException` (a 500) when a read-only use case opens no transaction.
 - The entry use case opens no transaction (`NEVER` where no caller may wrap it).
 - Outbound calls run before the write (inputs) or after commit (events, cache eviction).
-- Each write is a `REQUIRES_NEW` method on its own bean, because a self-call bypasses the interceptor.
+- Each write is a `REQUIRES_NEW` method on its own bean: the transaction boundary is then one named method that tests can call directly.
 - A unique-key race is retried once in a new transaction.
 - A read-only use case is `SUPPORTS`.
 - Set `quarkus.transaction-manager.default-transaction-timeout` (default `60S`) to the request budget.
