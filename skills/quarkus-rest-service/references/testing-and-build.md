@@ -76,7 +76,7 @@ Pin the group of an internal library to the internal repository with `exclusiveC
 repositories {
     mavenCentral()
     exclusiveContent {
-        forRepository { maven { url = 'https://artifacts.example.com/internal'; credentials(PasswordCredentials) } }   // credentials from Gradle properties
+        forRepository { maven { name = 'internal'; url = 'https://artifacts.example.com/internal'; credentials(PasswordCredentials) } }   // reads internalUsername and internalPassword from Gradle properties
         filter { includeGroup 'com.example.platform' }                                                               // and the other internal groups
     }
 }

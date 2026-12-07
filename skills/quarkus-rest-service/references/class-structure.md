@@ -72,7 +72,7 @@ public record Money(BigDecimal amount, Currency currency) {
 
 ## Entities
 
-JPA entities live in `adapter/out/persistence/entity/`, never in `domain`, so the domain stays framework-free and a schema change does not ripple into the rules. A template that makes the entity the domain model is superseded by this.
+JPA entities live in `adapter/out/persistence/entity/`, never in `domain`, so the domain stays framework-free and a schema change does not ripple into the rules. The entity is never the domain model.
 
 ```java
 @Entity @Table(name = "customer_order")

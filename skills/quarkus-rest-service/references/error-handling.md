@@ -128,7 +128,7 @@ The table is static and takes a `Class`, so OpenAPI declarations and tests use t
 
 One kind per status. Never add a second kind for a status that has one (an `InvalidFieldException` beside `BadRequestException`): the code table is keyed by key, so a second kind adds nothing, and readers assume the kind chooses the code.
 
-`UnauthorizedException` is thrown from the request filter that checks the session. That filter is ordered after the filter that fills language and trace, so the answer carries a specific key (`system.session_required`), the request's language and the `errorId`.
+`UnauthorizedException` is thrown from the request filter that checks the session. That filter is ordered after the filter that fills language and trace, so the answer carries a specific key (a session-required key), the request's language and the `errorId`.
 
 Architecture rules for the error path:
 - No `jakarta.ws.rs..` import in the application layer: the kinds share simple names with `BadRequestException`, `InternalServerErrorException` and `ServiceUnavailableException` from Jakarta REST, and a wrong import compiles.
@@ -430,8 +430,8 @@ Rules:
 - **The filter reads the platform body, never an exception.** It keys off the finished entity's first error key. So a mapper always produces the platform body, a 5xx included: an empty body leaves the filter only the status to go on.
 - **The message is copied only for 4xx.** The app displays its own text by code; a 5xx message adds nothing for it and can only leak. Decided once in the filter and frozen in its tests, never by hard-coded strings such as "Invalid request" in a mapper.
 - **Which form a call gets is decided per request** (caller type, app version, route), in the filter. Mappers and resources do not decide it. When the form depends on the route, mark routes with an annotation read from `ResourceInfo`, and keep a path-prefix rule for calls no route matched (unknown path, other method, other media type), which need the same form because `ResourceInfo` is empty for them. Test one unmatched call per marked path.
-- **Refusals that carry data** (a refused reservation with amounts and a reason) are a success-shaped domain outcome that the filter turns into `success:false` with `data`, through a small interface such as `RefusalReply`; they are not exceptions. Give each refusal reason a code-table key in its own namespace (`<entity>.refused.<REASON>`), generated from the reason enum and flagged as carrying data; the code-table test exempts that namespace from the bundle check and asserts one unique code per reason.
-- **Required bare statuses** (a 401 that makes the app log out) are produced by the builder, `errors.bare(status, key, cause)`: it logs like any error and returns no entity. The filter leaves a no-entity status alone, and a filter test pins this.
+- **Refusals that carry data** (a refused reservation with amounts and a reason) are a success-shaped domain outcome that the filter turns into `success:false` with `data`, through a small interface; they are not exceptions. Give each refusal reason a code-table key in its own namespace, generated from the reason enum and flagged as carrying data; the code-table test exempts that namespace from the bundle check and asserts one unique code per reason.
+- **Required bare statuses** (a 401 that makes the app log out) are produced by the builder, through a variant that takes a status, a key and the cause: it logs like any error and returns no entity. The filter leaves a no-entity status alone, and a filter test pins this.
 - **Successes**: a route whose contract already is the envelope builds it in its resource and the filter leaves it; other successes are wrapped as `{success:true, code:<ok>, data}`.
 - **First invalid field wins** comes from validation, not from the filter: the record's group sequence leaves exactly one violation (validation reference, section 10).
 - **A shared envelope library** is resolved like the organization's other internal libraries; see "Repositories and credentials" in `references/testing-and-build.md`.
@@ -699,7 +699,7 @@ class PricingAdapter implements PricingPort {
 ```
 
 - Timeouts, retries, outcome types, breakers and header forwarding for the call itself: `references/outbound-clients.md`.
-- The REST client's default exception mapper throws for an HTTP status of 400 or above (`>= 400`); the adapter catches that exception and converts it to the 502 kind, with one test per status family. A client method that returns `Response` and handles the status itself sets `quarkus.rest-client.<key>.disable-default-mapper=true`.
+- The REST client's default exception mapper and when to disable it: `references/outbound-clients.md`, section "Default exception mapper".
 - Which exception a client raises for an error status and for no answer depends on the client (a MicroProfile/Quarkus REST Client, the JDK `HttpClient`, a vendor SDK), its configuration (a `ResponseExceptionMapper`, fault-tolerance annotations) and the version. Verify against the client in use with a test against a stub (an error status, a timeout, a refused connection); the `catch` clauses above are placeholders for that.
 - Never pass the dependency's text through: not as the message, not as an arg, not in a pass-through flag. It may be internal, personal or in another language, and it makes our contract depend on theirs. Pass its status code or its error code as an arg if support needs it; the log line writes numbers and enums.
 - The cause is kept on the exception, so the 5xx log line has the sanitized chain.

@@ -79,9 +79,8 @@ public class HttpFilters implements ContainerRequestFilter, ContainerResponseFil
 
 - With no `Accept-Language` header, `getAcceptableLanguages()` returns a single wildcard locale with language `"*"` (`HttpHeaders` Javadoc), which names no supported language, so the default stands.
 - The fallback trace id is used only while no span is current (section 2).
-- A caller's correlation id may be an MDC field but never the `errorId`. Cut it to a fixed length, replace characters outside a safe set, set it in this pre-matching filter and remove it in the response filter. Quarkus keeps the MDC in the request's duplicated context, so lines logged on a worker thread carry it.
+- Set the caller's correlation id in this pre-matching filter and remove it in the response filter; its rules (MDC only, never the `errorId`) are in `references/error-handling.md` section 8.
 - Read the trace id only through the one `TraceContext` helper (section 2), which checks `SpanContext.isValid()`.
-- Request data (language, trace) lives in request-scoped beans or the duplicated context, never in a bare `ThreadLocal`: thread locals are not propagated to `@RunOnVirtualThread` methods.
 
 ## 2. Context beans
 
@@ -300,8 +299,7 @@ public final class SanitizedCause extends Throwable {
 }
 ```
 
-- `LoggedValues` trusts types, not meaning: a customer number typed `long` prints in clear. Never pass a customer identifier as an exception arg or lock id; if support needs it, pass it masked as text.
-- Outside the error builder, adapters and jobs never log `e.getMessage()` or a full exception; log the exception class and a reason code, because driver and client messages carry values.
+- What `LoggedValues` may print and what adapters and jobs may log (never `e.getMessage()`): `references/error-handling.md` section 8.
 - `SanitizedCause` keeps frames, so a 5xx is still debuggable, but drops every message, which drivers and parsers fill with the value they refused.
 - The original exception is not changed; suppressed exceptions are not copied.
 

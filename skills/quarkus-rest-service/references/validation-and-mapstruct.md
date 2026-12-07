@@ -102,7 +102,7 @@ public class AppMessageInterpolator implements MessageInterpolator {
 - A missing key answers with the key and logs once; it never throws.
 - Plain `replace`, no template engine, so a bundle can never evaluate an expression.
 - The same interpolator serves `@ConfigMapping` validation at start, so config keys get bundle text too.
-- Messages are interpolated when the violation is created, so the request's language must be set before validating. If a gateway moves query values into a JSON body, the body's `language` member is the request's language: set it on the language context in the one mapper that reads the body, before validating. The header is the fallback.
+- Messages are interpolated when the violation is created, so the request's language must be set before validating. If the request carries a `language` member in its JSON body, that member is the request's language: set it on the language context in the one mapper that reads the body, before validating. The header is the fallback.
 
 ## 4. Binding requests
 
@@ -148,7 +148,7 @@ public record BulkImportDTO(
 - An enum taken from a query or path param: bind `String` with `@ValidEnumValue`. Quarkus REST answers a failed `@QueryParam` enum conversion with 404, which is wrong for a bad value. A JSON body enum may be typed if a Jackson failure as `system.bad_request` is the contract.
 - Normalize (strip) in the record's compact constructor only when the contract says so; validation sees the stored value.
 - A limit the contract clamps (page size above maximum) is clamped in the application, not refused.
-- A stub, mock or forwarding mode that answers the same route reuses that route's request records and validator. A second hand-written rule list drifts from the contract.
+- A stub, mock or second code path that answers the same route reuses that route's request records and validator. A second hand-written rule list drifts from the contract.
 - A body parameter or `@BeanParam` whose type declares constraints but carries no `@Valid` is never checked, and nothing fails. A test over all resources asserts that each such parameter carries `@Valid` (section 9).
 
 ## 5. Custom constraints
@@ -224,7 +224,7 @@ public class ConstraintViolationExceptionMapper implements ExceptionMapper<Const
         return errors.of(Response.Status.BAD_REQUEST.getStatusCode(), entries, exception);
     }
 
-    /** items[2].sku; the parameter name when the constraint is on the parameter itself. */
+    /** items[2].sku; the parameter name when the constraint is on the parameter itself or the path starts with an index. A map key is not written: it is caller data. */
     static String field(ConstraintViolation<?> violation) {
         String parameter = null;
         StringBuilder path = new StringBuilder();
@@ -241,7 +241,8 @@ public class ConstraintViolationExceptionMapper implements ExceptionMapper<Const
                 }
             }
         }
-        return path.isEmpty() ? parameter : path.toString();
+        if (path.isEmpty()) return parameter;
+        return parameter != null && path.charAt(0) == '[' ? parameter + path : path.toString();
     }
 }
 ```

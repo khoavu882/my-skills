@@ -43,7 +43,7 @@ public interface OrderCacheConfig {
 ```
 
 - A start-up bean (`@Startup`, a start observer) checks only rules that span several keys or depend on external state. It never re-checks one key by hand.
-- A required key is not `Optional`: an `Optional` member does not fail when the key is missing, because a mapping does not fail for a property that matches nothing.
+- A required key is not `Optional`: an `Optional` member accepts an absent key, so a missing key never fails it.
 - A numeric or duration key that is passed on to an SDK has bounds (`@Min`/`@Max`/`@DurationMin`), so an operator typo cannot disable a timeout.
 
 ## One config API

@@ -16,7 +16,7 @@ For services that publish or consume Kafka records or run scheduled work. Check 
 ## Choosing delivery
 
 - An event that must not be lost goes through an outbox.
-- An event whose loss is accepted is best effort, with the loss budget written down in a decision.
+- An event whose loss is accepted is best effort, with the accepted loss written down.
 
 ## Outbox
 
