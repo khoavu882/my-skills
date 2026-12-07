@@ -183,6 +183,44 @@ end legend
 ```
 
 
+## 8. Architecture delta (before and after, one level)
+
+Two views at the same level with the same names, a mark on every changed element, and a change list in the legend. This example was rendered with PlantUML 1.2026.9 and the output read: the title, both panels, the marks and the legend came through, and the output carried no deprecation text.
+
+```plantuml
+@startuml
+title Architecture delta: receipt sending, version 1 to version 2 (container level)
+left to right direction
+package "Before (v1)" as before {
+  rectangle "Orders API" as b_api
+  database "Orders database" as b_db
+  rectangle "Receipt mailer\n[REMOVED]" as b_mail
+  b_api --> b_db : stores orders (SQL)
+  b_api --> b_mail : requests a receipt (sync call)
+}
+package "After (v2)" as after {
+  rectangle "Orders API\n[CHANGED]" as a_api
+  database "Orders database" as a_db
+  queue "Order events\n[ADDED]" as a_topic
+  rectangle "Notification service\n[ADDED]" as a_notify
+  a_api --> a_db : stores orders (SQL)
+  a_api ..> a_topic : publishes OrderPlaced (async)
+  a_topic ..> a_notify : delivers OrderPlaced (async)
+}
+before -[hidden]-> after
+legend bottom
+  Change list
+  ADDED: Order events topic; Notification service.
+  REMOVED: Receipt mailer (marked in Before only).
+  CHANGED: Orders API publishes an event instead of calling the mailer.
+  REWIRED: receipts now follow from OrderPlaced, not from a call by the Orders API.
+  Same names and the same level in both panels; unchanged elements appear in both.
+  Solid arrow: synchronous call. Dashed arrow: asynchronous message. Change marks are written in the labels.
+end legend
+@enduml
+```
+
+
 ## Sources
 - https://c4model.com/diagrams, "Diagrams / C4 model", undated: levels and what each shows.
 - https://c4model.com/diagrams/notation, undated: label lines with intent.

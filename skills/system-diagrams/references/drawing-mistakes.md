@@ -18,6 +18,7 @@ Check every diagram against this list before handing it over. Each row: the mist
 | 12 | Vendor logos for generic elements; unlabelled icons | Hides what the element is | Generic shapes for generic roles; name icons on the object or in the key | cloud guide; IcePanel post |
 | 13 | The same element repeated across many small diagrams with no plan | The diagrams drift apart | Model once and generate the views, or agree how copies stay in sync | Brown 2021 (OLD) |
 | 14 | Too many scenarios in the runtime view | Noise | A representative selection judged by architectural relevance | arc42 section 6 |
+| 15 | Meaning carried only by a tooltip, hover text or link | Images, print and PDF exports keep none of it (guidance) | Put every fact on the diagram or in the caption; links may add detail, never the only copy of a fact | Guidance |
 
 ## Review checklist (guidance, built from the rows above; run on the rendered output)
 
@@ -28,7 +29,20 @@ Check every diagram against this list before handing it over. Each row: the mist
 5. Sequence and message-flow diagrams show one scenario, the initiator, the end condition and the common failures; 5 to 9 messages for a domain message flow.
 6. Text, boxes and labels are readable at the size the reader will see; no overlapping lines hide a relationship.
 7. The source is in version control next to what it describes.
-8. If it fails rule 1 or crams several questions in, split it. Do not shrink the font.
+8. If it fails rule 1 or crams several questions in, cut in the order below, then split it. Do not shrink the font.
+9. Merge elements that always appear together. Drop an arrow that adds nothing the legend and the layout do not already say.
+
+## Cutting order before a split (guidance)
+
+When a diagram is too big, cut in this order and stop as soon as it reads well. Name what was cut in the "Left out:" line.
+
+1. Identical instances become one element marked "x 3" (or the real count).
+2. A group of leaf elements becomes the group.
+3. Side sinks (monitoring, archive, audit copies) go.
+4. Cross-cutting infrastructure (identity, logging, gateways) goes unless it is the subject.
+5. Still too big: split by level, bounded context, use case or scenario.
+
+A rough ceiling is about 9 elements or 12 arrows per diagram. It is a habit that works, not a rule from a source.
 
 ## Sources
 - https://c4model.com/introduction, undated.

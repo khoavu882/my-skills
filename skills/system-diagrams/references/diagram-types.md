@@ -14,6 +14,8 @@ Viewpoints: structure, behaviour, data, deployment. Levels follow C4 names.
 | Block / functional (system) | Which capabilities exist, regardless of product? | Technology-agnostic blocks, data and processing flow | Named products (write "message bus", not the broker's name) | S | Early domain modelling and requirements |
 | Component (component) | What is inside one container and what is each part responsible for? | Components of one container, their responsibilities and technology, neighbours as supporting elements | Components of several containers on one diagram | S | Only when it adds value; show important, risky, complex or volatile parts, not all of them |
 | Class / domain model (code) | How do classes or domain concepts relate? | Classes, relations, key operations | Runtime, deployment or flow concerns | G | Rarely for architecture; for domain-model and code structure |
+| Architecture delta (same level as both views) | What changes between two versions of the structure? | A before view and an after view at one level, the same element names and order in both, unchanged elements in both, a change list with four kinds: added, removed, changed, rewired | A change mark that rests on colour alone; elements at a different level in the two views; changes that are not in the list | G | Reviewing a proposed change, a migration step, a release |
+| Dependency graph (module or service) | Which modules or services depend on which, and where are the cycles? | Arrows from the dependent to what it depends on, elements layered by dependency depth, each cycle marked and explained in the legend | Runtime calls with build or package dependencies; one arrow per call (draw one per dependency) | G | Untangling a codebase, ordering a migration, finding a cycle |
 | Context map | How do bounded contexts, and the teams owning them, relate? | Contexts, upstream or downstream or mutual dependency, the relationship pattern written out | Single API calls (show those in a message flow or sequence) | G | After domains are split; to analyse an existing landscape |
 
 ## Behaviour
@@ -23,7 +25,7 @@ Viewpoints: structure, behaviour, data, deployment. Levels follow C4 names.
 | Sequence | In what order do participants exchange messages in one scenario; which calls are sync or async? | Initiating actor, participants matching the structure diagram, end condition, the most common failures | Whole-system flows: split sub-scenarios (for example authentication) into their own diagrams | S | Scenario behaviour, API design, fault analysis |
 | Dynamic / communication | How do elements of the static model collaborate for one feature? | Numbered interactions between systems, containers or components | Static structure already drawn elsewhere | S | Sparingly, for interesting or recurring patterns |
 | Domain message flow | Which commands, events and queries pass between actors, contexts and systems in one scenario? | Message names, order, optional data | More than about 5 to 9 messages; defer message data if it breaks the flow | S | After candidate contexts exist, to test their dependencies |
-| State machine | Which states can one object or workflow be in; what triggers each transition? | States, triggers, transitions, compensating paths | The normal flow of many objects: one object per diagram | G | Lifecycle of an order, payment or shipment |
+| State machine | Which states can one object or workflow be in; what triggers each transition? | States, triggers, transitions, compensating paths. Keep the main path in one line, waits and retries apart from it, and terminal outcomes (cancelled, failed, refunded) apart again; write a transition that applies from every state once, as a note | The normal flow of many objects: one object per diagram. One arrow per state for an "any state" transition | G | Lifecycle of an order, payment or shipment |
 | Flowchart / activity / swimlane | How does a process or decision flow; who does each step? | Steps, decisions, branches; lanes for responsibility | Structure and deployment | G | Approvals, runbooks, business process |
 | Event flow / topic map | Who publishes and who consumes which channel? | Producers, channel, consumers, fan-out | Request/response calls drawn with the same line style as event publishing | G | Event-driven designs. The reference material defines no notation; use the convention in `worked-examples-behaviour.md` |
 
@@ -50,9 +52,17 @@ Viewpoints: structure, behaviour, data, deployment. Levels follow C4 names.
 | EventStorming: Software Design | How should the event-driven software be shaped inside a context? | S (outcome), G | Design one context |
 | Bounded Context Canvas | What is one context's purpose, language, rules, inbound and outbound messages? | S (contents), G | Define one agreed context |
 | Aggregate Design Canvas | What does one aggregate own, enforce and emit? | S (contents), G | Design one aggregate |
-| Event Modeling blueprint | What facts are recorded, in what order, what does the user see, who owns each slice? | S (contents), G | Plan work and ownership |
+| Event Modeling blueprint | What facts are recorded, in what order, what does the user see, who owns each slice? | S (contents), G | Plan work and ownership. Name events in the past tense (OrderPlaced), commands as imperatives (PlaceOrder) and read models by the purpose they serve (OrdersAwaitingShipment). Column order is sequence, not elapsed time |
 
 Draw the kept diagram (context map, state machine, sequence) from the board or canvas.
+
+## Architecture delta: drawing rules
+
+- Draw both views at the same level and with the same element names; keep the order of elements the same where the layout allows. Automatic layout does not promise matching positions, so treat that as best effort.
+- Mark each change in the label as well as in any colour or line style: [ADDED], [REMOVED], [CHANGED]. A rewired relationship is listed in the change list and drawn as the new arrow in the after view.
+- The change list sits in the legend or the caption, one line per change, so a reader can check every difference without comparing the two views by eye.
+- One level and one question per delta. A change that crosses levels gets one delta per level.
+- Example: `worked-examples.md`, number 8.
 
 ## Choosing quickly
 
@@ -60,6 +70,8 @@ Draw the kept diagram (context map, state machine, sequence) from the board or c
 - "How is it built": container, then component for one container.
 - "What happens, in what order": sequence for one scenario; swimlane for a human process.
 - "What states": state machine for one object.
+- "What changes": architecture delta, with the change list.
+- "What depends on what": dependency graph.
 - "How are domains related": context map.
 - "What data": logical ER; data flow if movement matters.
 - "Where does it run": deployment, one per environment.

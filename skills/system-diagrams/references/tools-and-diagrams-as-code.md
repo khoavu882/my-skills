@@ -31,9 +31,21 @@ A diagram that parses can still be wrong. For each diagram:
 1. Render it with the same tool and engine the repository uses. A non-zero exit or an error image fails the check.
 2. Open the output and read it against `drawing-mistakes.md`: title, legend, labelled arrows, one level, nothing clipped or overlapping.
 3. Search the rendered text or output for the words "deprecated" and "warning", where the tool emits them. PlantUML marks only some deprecated syntax: on version 1.2026.9 the SVG text carries a deprecation note for a coloured activity step such as `#red:step;`, while the old guillemet actor syntax and the old `(*) -->` activity syntax rendered with no marker. The search gives partial assurance; check new diagrams against the syntax the tool's current documentation recommends. Do not rely on a parse-only check.
-4. Fix and re-render. Do not leave a diagram that renders with a warning.
+4. Check for overlapping text. Where the output is SVG, compare the boxes of the text elements (position, font size and text length are attributes in PlantUML's SVG) and list any pair that overlaps. This finds a clash that is easy to miss, and a clean result is a lead, not proof: it does not see lines crossing labels or clipped shapes. Then look at the rendered image yourself.
+5. Fix and re-render, at most twice, then hand over and list what remains. Do not leave a diagram that renders with a warning without saying so.
 
 PlantUML: `plantuml --svg file.puml` renders SVG output; `plantuml --check-syntax file.puml` checks syntax without generating images; an error gives a non-zero exit code. Other tools: use the CLI or renderer the repository documents.
+
+## Text alternative, accessibility and dark mode
+
+Give every diagram a one-sentence text alternative in the caption (see the output contract). Where the tool can also write it into the SVG, do that as well. Do not rely on colour alone, and check contrast when choosing colours. Notes per tool, each checked against the tool's documentation; a tool with no note here means nothing was verified for it, not that it has no support.
+
+| Tool | Text alternative in the SVG | Dark output |
+|---|---|---|
+| PlantUML | `!option svgTitle "..."` and `!option svgDesc "..."` inside the diagram add `<title>` and `<desc>` to the SVG output (checked on version 1.2026.9) | `plantuml --dark-mode` renders in dark mode (checked on version 1.2026.9: dark background) |
+| Mermaid | `accTitle: ...` and `accDescr: ...` (or `accDescr { ... }` over several lines) inside the diagram add `<title>`, `<desc>`, `aria-labelledby` and `aria-describedby` to the SVG. Not rendered here | Not verified, so not stated |
+| D2 | Not verified, so not stated | `d2 --dark-theme <theme id or name>` makes the diagram follow the viewer's dark setting; styles set in the D2 code still apply. Not rendered here |
+| Structurizr DSL | A view can carry `title` and `description` keywords. Not verified whether they reach an exported image | A `dark { ... }` block inside `styles` holds the styles used in dark mode. Not rendered here |
 
 ## Syntax sketches (same ideas, other tools)
 
@@ -108,6 +120,10 @@ orders -> topic: publishes OrderPlaced (async) {style.stroke-dash: 3}
 These sketches follow each tool's documentation. Render them with the repository's toolchain before keeping them.
 
 ## Sources
+- https://plantuml.com/svg, undated (`svgTitle`, `svgDesc`); https://plantuml.com/command-line, undated (`--dark-mode`).
+- https://mermaid.js.org/config/accessibility.html, undated (`accTitle`, `accDescr`).
+- https://d2lang.com/tour/themes/, undated (dark theme; the flag syntax is from the D2 docs source at https://github.com/d2lang/d2-docs/blob/master/docs/tour/themes.md).
+- https://docs.structurizr.com/dsl/language, undated (`dark`, `theme`, `title`, `description`).
 - https://plantuml.com/, undated; https://plantuml.com/deployment-diagram, undated; https://plantuml.com/activity-diagram-beta, undated.
 - https://mermaid.js.org/intro/, undated; https://mermaid.js.org/syntax/c4.html, undated.
 - https://github.com/mermaid-js/mermaid/blob/develop/docs/syntax/sequenceDiagram.md and /docs/syntax/stateDiagram.md, undated (arrow types, labelled transitions).

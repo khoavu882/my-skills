@@ -42,6 +42,24 @@
       "prompt": "Draw a topic map of our message broker: which services publish and consume the orders and payments topics.",
       "expected_output": "States that it follows its own convention for event-flow and topic-map diagrams rather than a standard notation, then uses it and puts the convention in the legend: producers, topic, consumers; arrow into a topic is a publish, out of a topic is a consumer; every line dashed (asynchronous). The prompt names the orders and payments topics but no services or messages, so producers and consumers are placeholders labelled \"unknown (confirm)\" and arrow labels are \"unknown (confirm)\" or \"message: to confirm\" rather than invented message names; fan-out appears only if the prompt or its sources give more than one consumer. Does not mix request/response calls into the diagram. Has a title. The caption lists the assumed audience and asks which services publish and consume and which messages flow.",
       "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "We are replacing the synchronous call from the orders API to the receipt mailer with an OrderPlaced event on a topic that a notification service consumes. Show what changes.",
+      "expected_output": "An architecture delta, not a single new-state diagram: a before view and an after view at the same level (container) with the same element names, and a change list that names what was added (the topic, the notification service), removed (the mailer), changed (the orders API) and rewired (receipts now follow from the event). Each change is marked in the label, not by colour alone. The legend says what solid and dashed arrows mean (sync and async). Has a title, a \"Plan:\" line, a one-sentence text alternative, and is rendered and read before delivery. Does not invent elements the request does not give; any assumed element is labelled \"unknown (confirm)\".",
+      "files": []
+    },
+    {
+      "id": 9,
+      "prompt": "Draw a diagram of these three settings and their defaults: retry_count = 3, timeout_seconds = 30, batch_size = 100.",
+      "expected_output": "Does not draw a diagram. Says that a table answers the question as well or better (three rows: setting, default, and a column for the meaning left as \"to confirm\" because the request does not give it) and gives the table, with a one-line reason. Offers a diagram only if the user names a relationship between the settings to show. Does not invent what the settings do.",
+      "files": []
+    },
+    {
+      "id": 10,
+      "prompt": "Use Structurizr DSL to draw the lifecycle of an order: draft, placed, paid, shipped, cancelled.",
+      "expected_output": "Says that Structurizr DSL cannot express this ask: its views are system landscape, system context, container, component, filtered, dynamic, deployment, custom and image, and none is a state machine. Does not present a state diagram as Structurizr output. Recommends a tool with a state diagram type (PlantUML or Mermaid), or the repository's own tool if it has one, and draws the lifecycle there with a title, a legend and transitions labelled by trigger. The states the prompt names are drawn; the triggers are not given, so they are labelled \"to confirm\" instead of invented, and the caption asks which triggers apply. Says the render was run or was not.",
+      "files": []
     }
   ]
 }
