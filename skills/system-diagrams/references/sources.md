@@ -34,9 +34,13 @@ Every source behind the skill. "OLD" = published before 2022: used for concepts 
 
 ## Tools
 - https://plantuml.com/, https://plantuml.com/deployment-diagram, https://plantuml.com/activity-diagram-beta, https://plantuml.com/command-line, undated.
+- https://plantuml.com/svg, undated (`svgTitle`, `svgDesc`).
 - https://mermaid.js.org/intro/ and https://mermaid.js.org/syntax/c4.html, undated.
+- https://mermaid.js.org/config/accessibility.html, undated (`accTitle`, `accDescr`).
 - https://github.com/mermaid-js/mermaid/blob/develop/docs/syntax/sequenceDiagram.md and /docs/syntax/stateDiagram.md, undated.
 - https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams, undated.
 - https://docs.structurizr.com/ and https://docs.structurizr.com/export, undated.
+- https://docs.structurizr.com/dsl/language, undated (views, `dark`, `theme`, `title`, `description`, custom elements and views).
 - https://github.com/structurizr/structurizr/blob/main/structurizr-dsl/src/test/resources/dsl/big-bank-plc.dsl, undated.
 - https://d2lang.com/tour/layouts/ and https://d2lang.com/tour/tala/, undated.
+- https://d2lang.com/tour/themes/, undated (dark theme; the flag syntax is from the D2 docs source, https://github.com/d2lang/d2-docs/blob/master/docs/tour/themes.md).

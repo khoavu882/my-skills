@@ -29,20 +29,18 @@ Check every diagram against this list before handing it over. Each row: the mist
 5. Sequence and message-flow diagrams show one scenario, the initiator, the end condition and the common failures; 5 to 9 messages for a domain message flow.
 6. Text, boxes and labels are readable at the size the reader will see; no overlapping lines hide a relationship.
 7. The source is in version control next to what it describes.
-8. If it fails rule 1 or crams several questions in, cut in the order below, then split it. Do not shrink the font.
-9. Merge elements that always appear together. Drop an arrow that adds nothing the legend and the layout do not already say.
+8. If it fails rule 1 or crams several questions in, split it by level or question first. If one question still has too many elements, cut in the order below. Do not shrink the font.
+9. Where it helps, merge elements of the same kind that always appear together, or drop a duplicate arrow, only when no meaning is lost; name what was done under "Left out:".
 
 ## Cutting order before a split (guidance)
 
-When a diagram is too big, cut in this order and stop as soon as it reads well. Name what was cut in the "Left out:" line.
+Use this when one question, at one level, still has too many elements (past the size guide in `SKILL.md`). A diagram that mixes levels or answers several questions is split first, and the cutting happens inside each part that is still too big. Cut in this order and stop as soon as it reads well. The author does the cutting, never silently: name what was cut under "Left out:", and cut nothing whose removal changes a meaning.
 
 1. Identical instances become one element marked "x 3" (or the real count).
 2. A group of leaf elements becomes the group.
-3. Side sinks (monitoring, archive, audit copies) go.
-4. Cross-cutting infrastructure (identity, logging, gateways) goes unless it is the subject.
+3. Side outputs (monitoring, archive, audit copies) that no shown path depends on go.
+4. Infrastructure that sits off the paths shown (identity, logging) goes unless it is the subject. A gateway or load balancer on a shown path stays.
 5. Still too big: split by level, bounded context, use case or scenario.
-
-A rough ceiling is about 9 elements or 12 arrows per diagram. It is a habit that works, not a rule from a source.
 
 ## Sources
 - https://c4model.com/introduction, undated.
