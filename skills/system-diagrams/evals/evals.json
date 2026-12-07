@@ -1,0 +1,47 @@
+{
+  "skill_name": "system-diagrams",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Draw the architecture of our payments app.",
+      "expected_output": "Does not stop at a question and does not produce one giant diagram of every service, table and queue. Starts with a context-level diagram of the payments app, assuming a general audience and saying so in the caption. Draws only what the request gives; people and external systems it implies but does not name are placeholders labelled \"unknown (confirm)\". The caption has an assumptions-and-questions line (audience, what the app connects to). Offers container and sequence diagrams as the next zoom levels. Result has a title, a legend and labelled arrows, and is rendered and read before delivery.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Our order service writes an order and an outbox row in one transaction, a relay publishes OrderPlaced to a topic, and a shipping consumer creates a shipment. Draw this flow.",
+      "expected_output": "A sequence-style diagram for the one scenario. Synchronous calls and replies are distinguished from asynchronous messages (different arrowheads or line styles) and the legend says which is which. Participants include the order service, the database with the outbox, the relay, the topic and the consumer. Arrows are labelled and single-ended and name the command or event. At least one failure path is shown (rolled-back transaction or unavailable broker). The legend explains the arrowheads and any queue or database shapes. Title present. Not a flowchart. The caption states the assumed audience (developers) and lists any element it had to assume as an open question.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Show the lifecycle of an order from draft to closed, including cancellation and refund.",
+      "expected_output": "A state diagram for one object, not a flowchart. States are nouns. The states the prompt names (draft, closed, cancelled, refunded) are drawn; any other state needed between them (for example placed, paid, shipped) is marked \"to confirm\" rather than presented as given. Transitions are labelled with their triggering events, the refund path is shown as a compensating transition, and there is a title and a legend. The caption states the assumed audience and asks which intermediate states and triggers apply.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "We split our domain into Ordering, Payments, Shipping and a legacy invoicing system. Draw how they relate.",
+      "expected_output": "A context map with one box per bounded context and arrows between contexts. The prompt gives no relationship patterns or directions, so the arrows carry labels such as \"relationship pattern: to confirm\" and the direction is marked \"to confirm\" instead of an invented customer/supplier, open-host service or conformist. The legend declares the direction convention (upstream to downstream). States that it follows a convention (Context Mapper defines its own text notation) and does not claim a formal standard notation for context maps. The caption asks which pattern applies to each pair. Does not draw individual API calls or technologies.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "Just put everything in one diagram: the customers, all services, the databases, the queues, the deployment on each environment and the order flow.",
+      "expected_output": "Declines to merge everything. Explains that mixed levels and viewpoints make a diagram unreadable and splits it by level and purpose: a system context diagram, a container diagram, a deployment diagram per environment and a sequence diagram for the order flow. Each has its own title, legend and labelled arrows. Offers to draw them one at a time or in order. Each diagram has its own code block and two-line caption, and the reply says why the request was split. Services, databases and queues the user did not name are placeholders labelled \"unknown (confirm)\", and each caption lists the assumed audience and open questions.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Which tool should we use for architecture diagrams that are reviewed in pull requests in git?",
+      "expected_output": "A comparison of PlantUML, Mermaid, Structurizr DSL and D2 with the limits of each (for example Graphviz dependency and deprecated syntax in PlantUML, Beta and experimental types and weak C4 layout in Mermaid, C4-only scope in Structurizr, layout-engine limits and TALA randomness in D2). Then a pick: use the tool the repository already uses; else Mermaid for diagrams rendered in Markdown on GitHub, PlantUML for wider UML needs, Structurizr DSL for a C4 model with many views. Says to render and read the output and to keep the source in version control.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Draw a topic map of our message broker: which services publish and consume the orders and payments topics.",
+      "expected_output": "States that it follows its own convention for event-flow and topic-map diagrams rather than a standard notation, then uses it and puts the convention in the legend: producers, topic, consumers; arrow into a topic is a publish, out of a topic is a consumer; every line dashed (asynchronous). The prompt names the orders and payments topics but no services or messages, so producers and consumers are placeholders labelled \"unknown (confirm)\" and arrow labels are \"unknown (confirm)\" or \"message: to confirm\" rather than invented message names; fan-out appears only if the prompt or its sources give more than one consumer. Does not mix request/response calls into the diagram. Has a title. The caption lists the assumed audience and asks which services publish and consume and which messages flow.",
+      "files": []
+    }
+  ]
+}

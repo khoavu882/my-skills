@@ -41,6 +41,7 @@ For a local checkout use `agy plugin install ./my-skills`. Check a checkout with
 | --- | --- |
 | [`skills/quarkus-rest-service`](skills/quarkus-rest-service/SKILL.md) | Build, change or review Quarkus REST services: resources and use cases, entities and transactions, find/get/validate lookups, the error catalogue and exception mappers, message bundles, Bean Validation, MapStruct mapping, Kafka/outbox and jobs, cache, configuration, outbound clients, legacy envelopes and tests. |
 | [`skills/system-design`](skills/system-design/SKILL.md) | Design or review the shape of a system or a change to one: pick the starting point (domain, data, contract, use case, state, events, load, failure) apart from the architecture style, split a domain into bounded contexts and aggregates when the domain is the hard part, compare options with trade-offs, test the facts the design stands on and record the decision. |
+| [`skills/system-diagrams`](skills/system-diagrams/SKILL.md) | Choose, draw and check software system diagrams as code (PlantUML, Mermaid, Structurizr DSL, D2): system context, container, component, sequence, state, data, deployment, context map and event flow, one diagram per question at one level. |
 
 ## Layout
 
