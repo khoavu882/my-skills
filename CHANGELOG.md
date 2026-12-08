@@ -5,6 +5,10 @@ All notable changes are listed here. The version is the same in every manifest
 `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`); `node scripts/validate.mjs`
 fails when they differ or when the current version has no heading below.
 
+## 0.3.2
+
+- `quarkus-rest-service`: added a reference on one ObjectMapper and one Instant format, JSON columns, golden tests on the production mapper, config that never imports adapters, and when to rely on the OpenTelemetry extension versus a hand-written trace context; added an eval case.
+
 ## 0.3.1
 
 - `system-diagrams`: added the architecture delta and dependency graph types (with a worked delta example), a plan line before drawing, a draw-or-not test, a "Left out:" line and a text alternative in the output, a rule to split before cutting and a cutting order for crowded diagrams, a rule for redrawing from an existing diagram, state-machine and event-model naming guidance, notes on text alternatives and dark mode per tool, and three eval cases.
