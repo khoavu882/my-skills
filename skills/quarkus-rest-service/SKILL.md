@@ -80,7 +80,7 @@ Details and code: `references/validation-and-mapstruct.md`. Needs the `quarkus-h
 - **Cache** (`references/cache.md`): an optional typed port with hit, miss and unavailable; TTL on every cache; never money, holds or limit counters.
 - **Configuration** (`references/configuration.md`): `@ConfigMapping` is the one API, defaults only in `@WithDefault`, `${VAR}` without default in prod, secrets typed `Secret<T>`.
 - **JSON, config boundary, telemetry** (`references/json-and-config.md`): one CDI `ObjectMapper` plus one customizer (never `new ObjectMapper()` or a produced one), one fixed-digit Instant format, `String` JSON columns through one helper with typed records, golden tests on the production mapper, `config` never importing adapters, the OpenTelemetry extension before any hand-written trace code.
-- **Outbound clients** (`references/outbound-clients.md`): explicit timeouts, retry only idempotent calls, a typed outcome when the result may be unknown, the REST client's default mapper handled.
+- **Outbound clients** (`references/outbound-clients.md`): a declarative client per dependency with explicit connect and read timeouts (separate bounds; `@Timeout` for one deadline), retry only idempotent calls, a typed outcome when the result may be unknown. The status is checked in the adapter when the contract is narrower than the default mapper; a frozen wire stays `String`; ids in client spans are tested; wire tests run against a stub server in `@QuarkusTest`.
 
 ## Bringing an existing service onto the pattern without changing its wire
 
@@ -119,7 +119,7 @@ Apply unless the target repository or the user says otherwise: focused diffs, no
 - `references/json-and-config.md`: the one mapper, Instant format, JSON columns, golden tests, the config package rule, telemetry.
 - `references/messaging-and-jobs.md`: outbox, consumers, dead letters, scheduled jobs.
 - `references/cache.md`: cache port, what not to cache, Quarkus cache annotations.
-- `references/outbound-clients.md`: timeouts, retries, outcomes, propagation.
+- `references/outbound-clients.md`: timeouts, connection settings, retries, outcomes, status checks, propagation, client tests.
 - `references/testing-and-build.md`: source sets, required tests, architecture rules, build gates.
 - `references/reactive-vs-imperative.md`: model detection, transactions, build and test boundaries.
 - `references/official-quarkus.md`: official docs, version checks, Quarkus Agent MCP.

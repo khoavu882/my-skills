@@ -2,7 +2,7 @@
 
 A new service decides these once, in one place each, before the first endpoint ships. Otherwise each class re-decides them, and the wire, the stored JSON and the published messages drift apart. A repo that already does it another way keeps its own way unless the task is to move it. Typed config keys and defaults are in `references/configuration.md`; this page adds the JSON rules, the config package boundary and the telemetry split.
 
-Examples use Quarkus 3.x with Jackson 2 (`ObjectMapperCustomizer`). The latest guide (Quarkus 4) moves to Jackson 3: the customizer type is `JsonMapperBuilderCustomizer` on `tools.jackson.databind.json.JsonMapper.Builder`. The rules hold; the code differs, and the Instant and coercion results below were checked on Jackson 2 only.
+Examples use Jackson 2 (`ObjectMapperCustomizer`). A newer Quarkus version may move to Jackson 3, where the customizer type is `JsonMapperBuilderCustomizer` on `tools.jackson.databind.json.JsonMapper.Builder`: check the guide for the project's Quarkus version. The rules hold; the code differs, and the Instant and coercion results below were checked on Jackson 2 only.
 
 ## Contents
 
@@ -114,7 +114,7 @@ static final ArchRule JSON_SHAPES_ARE_RECORDS = classes().that().resideInAPackag
         .should().beAssignableTo(Record.class);
 ```
 
-- **No `@JdbcTypeCode(SqlTypes.JSON)` on entities** once the REST mapper is customized. The 3.33 Hibernate guide says the globally configured `ObjectMapper` is still used for JSON columns by default, and the 3.26 migration guide says Quarkus 3.26 fails by default when a Hibernate mapping stores JSON or XML and the REST serialization settings are customized. Ways out are `quarkus.hibernate-orm.mapping.format.global=ignore` (only when the customizations do not change the stored JSON) or a `FormatMapper` bean. A `String` column avoids both and keeps the stored text exactly what the helper wrote. What counts as customized, and how later versions behave, is in the guides: check them for the project's version.
+- **No `@JdbcTypeCode(SqlTypes.JSON)` on entities** once the REST mapper is customized. Which mapper Hibernate ORM uses for JSON columns by default (the global `ObjectMapper` or its own) and whether a customized REST mapper makes startup fail differ between Quarkus versions: check the Hibernate ORM guide for the project's version and rely on no default. Ways out, where they exist: `quarkus.hibernate-orm.mapping.format.global=ignore` (only when the customizations do not change the stored JSON) or a `FormatMapper` bean. A `String` column avoids both and keeps the stored text exactly what the helper wrote. What counts as customized, and how the version in use behaves, is in the guides.
 - **Naming strategy is set once.** `quarkus.jackson.property-naming-strategy` takes a `PropertyNamingStrategies` constant (for example `SNAKE_CASE`) or a class name and applies to everything the mapper writes, so stored keys follow the REST wire naming. If stored JSON must be named differently from the wire (another system reads the columns), put one `@JsonNaming` on every `*Json` record and pin it with an ArchUnit rule that every `*Json` record carries it. Never a mix, or one record stores `two_words` and the next `twoWords`.
 - **Whole-number fields read strictly, on every route.** Jackson accepts `1000.7` for a `long` (cut to `1000`), `"1000"`, and `""` (read as `0` for a primitive, `null` for a `Long`). Local run (Jackson 2.21.5): with `DeserializationFeature.ACCEPT_FLOAT_AS_INT` disabled `1000.7` and `1000.0` are refused (`InvalidFormatException`); with the String and EmptyString coercions of `LogicalType.Integer` and `LogicalType.Float` set to fail, `"1000"` and `""` are refused. The settings sit on the one mapper, so they also change what REST bodies and consumed messages accept, not only stored rows. A new service sets them as a decision about its contract; for an existing service it is a wire change, so freeze the wire first (`references/migration.md`, step 1; fixed contracts: `references/validation-and-mapstruct.md`, section 10.2).
 
@@ -209,10 +209,10 @@ Config keys, defaults, `${VAR}` and validation stay as in `references/configurat
 
 Rule: the OpenTelemetry extension does the generic tracing; hand-written code covers only the four gaps below.
 
-What the extension does, so no class is written for it (3.33 tracing guide; check the project's version):
+What the extension does, so no class is written for it (tracing guide; check the guide for the project's Quarkus version):
 
 - server spans for Quarkus REST, and `traceId`/`spanId` for the MDC (the guide's log format uses `%X{traceId}`);
-- client spans and W3C propagation (`tracecontext`, `baggage` by default) for the Quarkus REST client;
+- client spans and W3C propagation (`tracecontext`, `baggage` by default) for the Quarkus REST client (the guide lists no span attributes: test that an id in the path stays out of them, `references/outbound-clients.md`);
 - a span per scheduled run when `quarkus.scheduler.tracing.enabled` is true (`references/messaging-and-jobs.md`);
 - JDBC spans when `quarkus.datasource.jdbc.telemetry=true`. Optional: connection and statement spans can multiply the span count, so decide a sampler with it (`references/error-handling.md`, logging) and measure the volume before turning it on in production.
 
@@ -231,12 +231,14 @@ Placement, matching `references/class-structure.md`: the request-scoped fallback
 
 ## 7. Official pages used
 
-- [Writing JSON REST services (3.33)](https://quarkus.io/version/3.33/guides/rest-json): the CDI mapper defaults, `ObjectMapperCustomizer` as the suggested route, the duty of a custom mapper producer to apply every customizer. Latest (4.x): https://quarkus.io/guides/rest-json (Jackson 3, `JsonMapperBuilderCustomizer`).
-- [All configuration (3.33), Jackson section](https://quarkus.io/version/3.33/guides/all-config): the `quarkus.jackson.*` keys and defaults listed in section 1.
-- [Migration Guide 3.26](https://github.com/quarkusio/quarkus/wiki/Migration-Guide-3.26): "JSON/XML mapping": Hibernate format mappers, fail by default, `quarkus.hibernate-orm.mapping.format.global`, the delegating `FormatMapper`.
-- [Hibernate ORM (3.33)](https://quarkus.io/version/3.33/guides/hibernate-orm): "Customizing JSON/XML serialization/deserialization", `@JsonFormat` / `@PersistenceUnitExtension`, the `mapping.format.global` key (`ignore`, `warn`, `fail`; default `fail`).
-- [OpenTelemetry tracing (3.33)](https://quarkus.io/version/3.33/guides/opentelemetry-tracing): the instrumented list, MDC log format, `quarkus.datasource.jdbc.telemetry`, the sampler keys, default W3C propagators.
-- [OpenTelemetry (3.33)](https://quarkus.io/version/3.33/guides/opentelemetry): `quarkus.otel.sdk.disabled`, `quarkus.otel.traces.sampler` and `.arg`, `quarkus.otel.propagators`.
+Each guide has a version selector: open the one that matches the project's Quarkus version.
+
+- [Writing JSON REST services](https://quarkus.io/guides/rest-json): the CDI mapper defaults, `ObjectMapperCustomizer` as the suggested route (`JsonMapperBuilderCustomizer` where the version uses Jackson 3), the duty of a custom mapper producer to apply every customizer.
+- [All configuration](https://quarkus.io/guides/all-config): the `quarkus.jackson.*` keys and defaults listed in section 1.
+- [Quarkus migration guides](https://github.com/quarkusio/quarkus/wiki/Migration-Guides): the "JSON/XML mapping" entry for Hibernate format mappers (the failure behaviour, `quarkus.hibernate-orm.mapping.format.global` where it exists, the delegating `FormatMapper`); find the entry for the project's version.
+- [Hibernate ORM](https://quarkus.io/guides/hibernate-orm): "Customizing JSON/XML serialization/deserialization", `@JsonFormat` / `@PersistenceUnitExtension`, the `mapping.format.global` key where the version has it (`ignore`, `warn`, `fail`).
+- [OpenTelemetry tracing](https://quarkus.io/guides/opentelemetry-tracing): the instrumented list, MDC log format, `quarkus.datasource.jdbc.telemetry`, the sampler keys, default W3C propagators.
+- [OpenTelemetry](https://quarkus.io/guides/opentelemetry): `quarkus.otel.sdk.disabled`, `quarkus.otel.traces.sampler` and `.arg`, `quarkus.otel.propagators`.
 - Checked by a local run on Jackson 2.21.5, not by a page: the Instant table (section 2), the serializer order, the `1000.7`, `1000.0`, `"1000"` and `""` results and the any-setter round trip (section 3).
 
 ## 8. Avoid

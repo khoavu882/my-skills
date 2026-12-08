@@ -24,7 +24,7 @@ Do not name a custom source set `integrationTest`. The Quarkus Gradle plugin cre
 ## Required test kinds
 
 - **Refused start.** One test per required setting, on the packaged application: non-zero exit, the setting's name in the log.
-- **Stub-server matrix** for every outbound adapter: error status, an answer slower than the deadline, a refused connection, an unreadable body, an interrupt. Faults are injected at HTTP level, not by a mock that throws.
+- **Stub-server matrix** for every outbound adapter: error status, an answer slower than the deadline, a refused connection, an unreadable body, an interrupt, each success status the contract rejects. Faults are injected at HTTP level, not by a mock that throws.
 - **Concurrent claim** for every `SKIP LOCKED` query: one transaction holds the row, and a second claim returns at once without it.
 - **Statement count and plan** for each hot read (`references/lookup-and-query.md`).
 - **Stored-contract drift:** a test that fails when a stored JSON shape or enum value changes.
