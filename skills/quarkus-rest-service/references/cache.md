@@ -10,7 +10,7 @@ Use when a service caches read-mostly data. Check how the repo already caches be
 - Client timeouts are short, and the store is not part of readiness.
 - One meter per outcome (hit, miss, unavailable, failure).
 - Key = namespace + cache name + format version + parts. The TTL comes from config.
-- Values are JSON through the one `ObjectMapper`, with a size limit.
+- Values are JSON through the one `ObjectMapper` (`references/json-and-config.md`), with a size limit.
 - Invalidate after commit, never inside the transaction.
 - Single-flight per key and version-bump invalidation are options for expensive or bulk-invalidated data.
 

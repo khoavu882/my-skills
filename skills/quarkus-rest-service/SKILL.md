@@ -79,6 +79,7 @@ Details and code: `references/validation-and-mapstruct.md`. Needs the `quarkus-h
 - **Kafka and jobs** (`references/messaging-and-jobs.md`): an outbox for events that must not be lost; consumers idempotent on the event id, every path acks or nacks, an explicit failure strategy; jobs are thin adapters that claim work in the database.
 - **Cache** (`references/cache.md`): an optional typed port with hit, miss and unavailable; TTL on every cache; never money, holds or limit counters.
 - **Configuration** (`references/configuration.md`): `@ConfigMapping` is the one API, defaults only in `@WithDefault`, `${VAR}` without default in prod, secrets typed `Secret<T>`.
+- **JSON, config boundary, telemetry** (`references/json-and-config.md`): one CDI `ObjectMapper` plus one customizer (never `new ObjectMapper()` or a produced one), one fixed-digit Instant format, `String` JSON columns through one helper with typed records, golden tests on the production mapper, `config` never importing adapters, the OpenTelemetry extension before any hand-written trace code.
 - **Outbound clients** (`references/outbound-clients.md`): explicit timeouts, retry only idempotent calls, a typed outcome when the result may be unknown, the REST client's default mapper handled.
 
 ## Bringing an existing service onto the pattern without changing its wire
@@ -115,6 +116,7 @@ Apply unless the target repository or the user says otherwise: focused diffs, no
 - `references/lookup-and-query.md`: find/get/validate, typed queries, repository adapters, transactions, claims, lists, schema and pool, the throw table.
 - `references/class-structure.md`: hexagonal layout, domain model, entities, and where each type lives.
 - `references/configuration.md`: defaults, profiles, secrets, validated mappings.
+- `references/json-and-config.md`: the one mapper, Instant format, JSON columns, golden tests, the config package rule, telemetry.
 - `references/messaging-and-jobs.md`: outbox, consumers, dead letters, scheduled jobs.
 - `references/cache.md`: cache port, what not to cache, Quarkus cache annotations.
 - `references/outbound-clients.md`: timeouts, retries, outcomes, propagation.

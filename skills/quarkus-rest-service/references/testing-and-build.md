@@ -42,7 +42,7 @@ A new service starts with an ArchUnit suite; an existing one extends its own. St
 - entities define no equality or text and map no association;
 - queries are built only in the query interfaces;
 - read ports return records, read queries neither write nor lock, and writes never use the reader;
-- stored JSON shapes hold no domain types;
+- stored JSON shapes hold no domain types; only the JSON codecs hold an `ObjectMapper`, and nothing builds one; `config` imports no adapter except a `*AdapterSelection` producer (`references/json-and-config.md`);
 - mappers are injected and use the shared config;
 - consumers and jobs open no transaction;
 - every class in `application.exception` is a `ServiceException`;

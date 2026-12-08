@@ -50,6 +50,7 @@ public interface OrderCacheConfig {
 
 - `@ConfigMapping` interfaces in `config/properties` are the only way the application reads configuration.
 - No static `ConfigProvider.getConfig()` and no `@ConfigProperty` beside them.
+- Jackson keys and the one customizer, and the rule that `config` never imports an adapter: `references/json-and-config.md`.
 
 ## Fail at start
 
@@ -62,7 +63,7 @@ Some properties are fixed at build time (`quarkus.otel.traces.sampler` is one; i
 
 ## Third-party clients
 
-A third-party client (`HttpClient`, a feature-flag SDK) is built once in a producer in `config/bean`, with a disposer, and adapters receive it. When config chooses between two adapters for one port, one producer returns the chosen one as the port type, so the choice is made in one place and adapters do not read the setting. When the adapter classes are beans themselves, mark each `@Typed(Impl.class)` (`jakarta.enterprise.inject.Typed`): it restricts the bean's types to the listed class plus `Object`, so the adapters are no candidates for the port type and injecting the port is not ambiguous.
+A third-party client (`HttpClient`, a feature-flag SDK) is built once in a producer in `config/bean`, with a disposer, and adapters receive it. When config chooses between two adapters for one port, one producer returns the chosen one as the port type, so the choice is made in one place and adapters do not read the setting. That producer is a class named `*AdapterSelection` in `config/bean`, the only `config` class that may import adapters (`references/json-and-config.md`, section 5). When the adapter classes are beans themselves, mark each `@Typed(Impl.class)` (`jakarta.enterprise.inject.Typed`): it restricts the bean's types to the listed class plus `Object`, so the adapters are no candidates for the port type and injecting the port is not ambiguous.
 
 ## Avoid
 

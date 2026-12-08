@@ -23,14 +23,15 @@ The layout this pattern uses, from a production imperative service. The target r
 ├── common/
 │   ├── exception/              # AppError, ErrorsEnum, ServiceException
 │   ├── constant/               # EntitiesConstant, ErrorsKeyConstant, ValidationKeyConstant, AppConstant
-│   ├── context/                # LanguageContext, RequestTraceContext (request scoped)
+│   ├── context/                # LanguageContext, RequestTraceContext (request scoped), TraceContext (the one span reader)
 │   ├── logging/                # SanitizedCause
 │   └── util/                   # ResourceBundleUtil, UTF8Control, ExceptionUtil (JDK only)
 └── config/
     ├── handler/                # ErrorResponses, ErrorResponse, ErrorMessage, ErrorsHandler, LoggedValues
     ├── handler/mapper/         # one ExceptionMapper per type
     ├── annotations/            # composed constraints such as RequiredText
-    ├── bean/                   # producers: Clock, third-party clients
+    ├── bean/                   # producers: Clock, third-party clients; the one ObjectMapperCustomizer
+    ├── observability/          # OpenTelemetry-facing helpers: client spans, SDK customizer
     ├── properties/             # @ConfigMapping interfaces
     └── AppMessageInterpolator  # the one MessageInterpolator bean
 ```
@@ -91,7 +92,7 @@ public class OrderEntity {
 - A row that two requests may update has an optimistic `@Version` column, so a lost update becomes a detected conflict.
 - An entity holds other aggregates by id. It maps no `@OneToMany`, `@ManyToOne`, `@OneToOne` or `@ManyToMany` across aggregates, which avoids hidden N+1 and cascades across aggregate boundaries. If a repo already maps associations, set `fetch = LAZY` explicitly.
 - Enum columns use `@Enumerated(EnumType.STRING)`, never ordinal, because reordering an ordinal enum silently corrupts data. A legacy numeric column gets an `AttributeConverter` that names each code. Renaming a constant is a data migration. A test asserts the stored values.
-- JSON columns: map the column as `String` (`columnDefinition = "json"`) and convert it in the persistence mapper through one codec on the injected `ObjectMapper`. The stored shape is a record in the persistence package (`OrderLinesJson`) that holds only JDK types and strings, never a domain enum, so a domain rename can never change stored data.
+- JSON columns: map the column as `String` (`columnDefinition = "json"`) and convert it in the persistence mapper through one codec on the injected `ObjectMapper` (`references/json-and-config.md`). The stored shape is a record in the persistence package (`OrderLinesJson`) that holds only JDK types and strings, never a domain enum, so a domain rename can never change stored data.
 
 ## Resource
 

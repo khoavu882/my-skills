@@ -61,6 +61,7 @@ The REST client's default exception mapper throws for an HTTP status of 400 or a
 ## Trace and headers
 
 - If the client does not propagate the trace context, inject it through the OpenTelemetry propagator (the tracing guide's manual context propagation). Check in a test that the outgoing request carries the trace header rather than assuming it.
+- A client the extension does not instrument (for example the JDK `HttpClient`) gets a small helper that opens a client span around the call and injects the propagator headers; attributes are method, host and status, never the URL or an id in it (`references/json-and-config.md`, telemetry).
 - Forward only the headers the dependency's contract names, from one outbound filter under `adapter/out`. Never forward session or authorization headers by default.
 - The dependency's message never reaches the caller.
 
