@@ -1,6 +1,6 @@
 # Lookups, queries and persistence: find, get, validate, and which exception
 
-The prefix of a lookup says what it does when nothing matches. Callers depend on that, so the same name never throws in one place and returns empty in another. Examples come from an imperative service on Hibernate ORM 7 with the Hibernate annotation processor. For a reactive repo the same rules apply with `Uni<Optional<T>>` and `onItem().ifNull().failWith(...)`.
+The prefix of a lookup says what it does when nothing matches. Callers depend on that, so the same name never throws in one place and returns empty in another. Examples come from an imperative service on Hibernate ORM with the Hibernate annotation processor. For a reactive repo the same rules apply with `Uni<Optional<T>>` and `onItem().ifNull().failWith(...)`.
 
 ## Naming contract
 
@@ -25,14 +25,14 @@ Queries are methods on typed interfaces in `adapter.out.persistence.query`; call
 
 ```java
 public interface OrderQueries {
-    @HQL("SELECT o FROM OrderEntity o WHERE o.customerId = :customerId AND o.externalId = :externalId")
-    TypedQuery<OrderEntity> orderById(long customerId, UUID externalId);
+    @HQL("SELECT o FROM OrderEntity o WHERE o.customerId = :customerId AND o.orderUuid = :orderUuid")
+    TypedQuery<OrderEntity> orderById(long customerId, UUID orderUuid);
 
     @SQL("""
-            INSERT INTO customer_order (external_id, customer_id, reference, created_at, updated_at)
-            VALUES (:externalId, :customerId, :reference, :at, :at)
+            INSERT INTO customer_order (order_uuid, customer_id, reference, created_at, updated_at)
+            VALUES (:orderUuid, :customerId, :reference, :at, :at)
             ON DUPLICATE KEY UPDATE id = id""")
-    int insertOrderIfAbsent(String externalId, long customerId, String reference, Instant at);
+    int insertOrderIfAbsent(String orderUuid, long customerId, String reference, Instant at);
 }
 ```
 
@@ -55,9 +55,9 @@ public class OrderJpaRepository implements OrderRepository {
     OrderJpaRepository(EntityManager entityManager, OrderEntityMapper mapper) { ... }
 
     @Override
-    public Optional<Order> findAndLock(long customerId, UUID externalId) {
+    public Optional<Order> findAndLock(long customerId, UUID orderUuid) {
         return PersistenceFailures.locking(EntitiesConstant.ORDER, () ->
-                OrderQueries_.orderById(entityManager, customerId, externalId)
+                OrderQueries_.orderById(entityManager, customerId, orderUuid)
                         .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                         .getResultList().stream().findFirst()
                         .map(mapper::toDomain));
@@ -136,12 +136,13 @@ SELECT * FROM customer_order WHERE id = :id AND status = 'PENDING' FOR UPDATE SK
 - Entities map no associations, and related rows load in one `IN` query per relation, grouped in memory.
 - An integration test asserts the statement count of each list read, with `quarkus.hibernate-orm.statistics=true` in the test profile. Each hot query has a plan test (expected key, no full scan, no filesort).
 - Never page over a collection fetch; page the ids first.
-- Every list endpoint is bounded. Customer-facing lists use keyset paging: the cursor is the last row's sort key with a unique tiebreak, and reading `limit + 1` finds the next page. The page size is clamped, and the answer reports the size it applied. No COUNT per page unless the contract needs one. Offset paging only for small admin lists.
+- A table can hold rows the domain constructor refuses (data loaded by SQL, an old rule), and one such row would fail a whole list. Advice: a list read skips the unreadable row and logs its public id at ERROR, so someone repairs it; a write path stays strict and fails on it. Put simple scalar rules (ranges, allowed values, not-null) in `CHECK` constraints too, so the table refuses them first.
+- Every list endpoint is bounded. Customer-facing lists use keyset paging: the query orders by the sort key with a unique tiebreak, and reading `limit + 1` finds the next page. The cursor on the wire and its errors: `references/api-design.md`, Lists. The page size is clamped, and the answer reports the size it applied. No COUNT per page unless the contract needs one. Offset paging only for small admin lists.
 
 ## Schema and pool
 
 - Migrations own the schema. Set `quarkus.hibernate-orm.schema-management.strategy=none` in every packaged profile. The strategy defaults to `none`, but Dev Services switches it to `drop-and-create` when no schema-managing extension is present. The key is named differently in older Quarkus releases: read the project's config reference.
-- Migrate at start only in dev and test. With a replica, Flyway runs on the primary only (`quarkus.flyway.<datasource>.migrate-at-start`). Tests validate the mapping against the migrated schema.
+- Migrate at start only in dev and test. With a replica, Flyway runs on the primary only (`quarkus.flyway.<datasource>.migrate-at-start`). Tests validate the mapping against the migrated schema. The script that adds a column is released no later than the service that maps it: a service released against a schema that lacks the column fails at the first query.
 - Set `quarkus.datasource[.<name>].jdbc.max-size` for each datasource (default 50) from a budget: max-size times datasources times pods, at the largest scale, must stay under the database's or proxy's connection limit, with room for other clients and for a rolling deploy.
 - Turn on connection leak detection in dev and test (`leak-detection-interval`).
 - Leave `validate-on-borrow` off, as the Quarkus guide advises, and rely on idle validation, unless a failover test shows failed requests; then enable it for that datasource only.
@@ -189,10 +190,10 @@ if (!payability.getPayability(latest.invoiceUuid(), customerId).payable()) {
 |---|---|---|---|
 | Path/query id names nothing | `EntityNotFoundException` | 404 | `<entity>.not_found` |
 | It exists but belongs to another customer | `EntityNotFoundException` | 404 | same key: never reveal that it exists |
-| A reference inside the request names nothing (a cursor, a parent id in the body) | `BadRequestException` | 400 | `<entity>.<field>_unknown` |
+| A reference inside the request names nothing (a parent id in the body) | `BadRequestException` | 400 | `<entity>.<field>_unknown` |
 | Request shape is fine but a cross-field or stored-state rule refuses it | `BadRequestException` | 400 | `<entity>.<rule>` |
-| It exists, its state refuses the change (final, already done, taken, mismatch) | `EntityConflictException` | 409 | `<entity>.<state>` |
-| Idempotent repeat of a finished change | no exception: answer the stored result | 200 | |
+| It exists, its state refuses the change (final, taken, mismatch). A repeat of an action whose target state is already reached is the row below, not a conflict | `EntityConflictException` | 409 | `<entity>.<state>` |
+| Idempotent repeat of a finished change, or an action whose target state is already reached | no exception: answer the resource as it is now | 200 | |
 | Quota, lockout, rate limit | `TooManyRequestsException` | 429 | `<entity>.<limit>`; arg: retry time |
 | Lock wait ran out, deadlock | domain `RowLockTimeoutException` → `ServiceUnavailableException` | 503 | `system.lock_timeout` |
 | Dependency did not answer / timed out / circuit open | `ServiceUnavailableException` | 503 | `<dependency>.unavailable` |

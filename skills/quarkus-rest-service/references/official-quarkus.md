@@ -19,7 +19,7 @@ The Agent MCP installation/setup and capabilities are documented at https://quar
 - [Validation](https://quarkus.io/guides/validation/) — `@Valid`, method/REST validation, and custom constraints.
 - [Writing JSON REST services](https://quarkus.io/guides/rest-json/) — the Jackson `ObjectMapper` defaults Quarkus sets (unknown properties ignored) and how to customize them.
 - [Hibernate Validator reference](https://docs.hibernate.org/stable/validator/reference/en-US/html_single/) — group sequences, `@GroupSequenceProvider`, custom constraints.
-- [Jakarta RESTful Web Services 3.1](https://jakarta.ee/specifications/restful-ws/3.1/) — specification and Javadoc: request matching, filter priorities, exception mappers.
+- [Jakarta RESTful Web Services](https://jakarta.ee/specifications/restful-ws/) — specification and Javadoc, in the version the project uses: request matching, filter priorities, exception mappers.
 - [Configuration](https://quarkus.io/guides/config-reference/) — SmallRye/Quarkus config and environment mapping.
 
 ## Verified command shapes

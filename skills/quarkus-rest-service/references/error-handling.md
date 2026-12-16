@@ -235,7 +235,7 @@ public record ErrorResponse(String errorId, List<ErrorMessage> errors) {
 public record ErrorMessage(@JsonInclude(JsonInclude.Include.NON_NULL) String path, String key, String message) {}
 ```
 
-`errorId` is the current span's trace id, so it opens the trace directly; with no span, one random UUID chosen by the request filter and reused for every error and log line of the request (`references/request-context-and-support.md`). A caller-supplied request-id header is never the error id: the caller would control what support searches for, and it links to no trace.
+`errorId` is the current span's trace id, so it opens the trace directly; with no span, one random UUID (`UUID.randomUUID()`, exempt from the public-id generator rule of `references/api-design.md`) chosen by the request filter and reused for every error and log line of the request (`references/request-context-and-support.md`). A caller-supplied request-id header is never the error id: the caller would control what support searches for, and it links to no trace.
 
 ## 6. Mappers, including infrastructure failures
 
@@ -324,9 +324,9 @@ How each infrastructure case is answered:
 | Case | Answer | Why |
 |---|---|---|
 | Database connection failure | 503 `system.database_unavailable` | The caller can retry; 500 would say the service is broken. Hibernate may convert failures into Jakarta Persistence exceptions, and a commit failure can come wrapped in `RollbackException`, so the sketch's mapper alone can miss it: test the wrapped case and find the cause by walking the chain. |
-| JTA `RollbackException` at commit | the cause's own answer, else 500 without its message | Its message names the transaction internals. Jakarta REST uses at most one exception mapper per request (spec 3.1, section 6.7.1), so a mapper cannot rethrow the cause to another mapper; resolve the cause inside it. Whether the commit failure reaches the mapper as `RollbackException` or wrapped depends on where the transaction ends; a test that forces a rollback shows it. |
+| JTA `RollbackException` at commit | the cause's own answer, else 500 without its message | Its message names the transaction internals. Jakarta REST uses at most one exception mapper per request (the Jakarta REST specification, "Server Runtime"), so a mapper cannot rethrow the cause to another mapper; resolve the cause inside it. Whether the commit failure reaches the mapper as `RollbackException` or wrapped depends on where the transaction ends; a test that forces a rollback shows it. |
 | A bundle gap (`MissingResourceException`) | never reaches a mapper | Every lookup on the error path falls back to the key (sections 5 and 7). No mapper for it. |
-| Unknown path 404, wrong method 405, unsupported media type 415 | `WebApplicationExceptionMapper`, status kept, platform body | Jakarta REST raises `NotFoundException`, `NotAllowedException`, `NotSupportedException`, all `WebApplicationException`s, when matching finds no resource, method or media type (spec 3.1, "Request Matching"). One mapper keeps the envelope for all of them. |
+| Unknown path 404, wrong method 405, unsupported media type 415 | `WebApplicationExceptionMapper`, status kept, platform body | Jakarta REST raises `NotFoundException`, `NotAllowedException`, `NotSupportedException`, all `WebApplicationException`s, when matching finds no resource, method or media type (the Jakarta REST specification, "Request Matching"). One mapper keeps the envelope for all of them. |
 | A checked `URISyntaxException` from service code | the catch-all's 500 | It is a defect in building a URI, not a caller error. |
 
 Prove each infrastructure answer with a test that forces the failure (stop the database; fail a commit) and asserts status and key; do not assume the 503 and rollback answers. A connection-pool acquisition timeout is also "the database did not answer": map it to the same 503 key once a test shows which exception the stack raises.
@@ -356,12 +356,13 @@ system.database_unavailable=The service is temporarily unavailable. Please retry
 
 - 500 (a defect): ERROR with `SanitizedCause.of(cause)`, a copy of the chain with class names and frames and no messages (drivers and parsers put the rejected value in the message).
 - A 502 or 503 the caller may retry (lock wait, dependency or database not answering): WARN, one line with the cause chain as class names, plus a counter per key. An alert on the counter reports the outage, so one outage raises one alert instead of thousands of ERROR stacks.
+- A line that an alert matches (a counter name, a log text) is written in one place, by one helper or constant, and carries the id someone needs to act on it. Copies at each call site drift, and a copy that drops the id cannot be acted on.
 - Every other status: WARN, one line, no stack trace, so a flood of bad requests writes one line each.
 - The line carries `errorId`, status, keys, args written only as ids, numbers, booleans, enums, times (anything else as its type name), and the cause chain as class names (`LoggedValues`). `LoggedValues` trusts types, not meaning: a customer number typed `long` prints in clear. Never pass a customer identifier as an exception arg or lock id; if support needs it, pass it masked as text.
 - Put `errorId`, `status` and `keys` in the MDC for the error line, and the fallback trace id only when no span is current. In JSON logs the MDC sits under `mdc` unless `quarkus.log.console.json.mdc.flat-fields=true`; match the field name the log pipeline indexes.
 - A caller's correlation id may be an MDC field but never the `errorId`. Cut it to a fixed length, replace characters outside a safe set, set it in a pre-matching filter and remove it in a response filter. Quarkus keeps the MDC in the request's duplicated context, so worker-thread lines carry it.
 - Outside the error builder, adapters and jobs never log `e.getMessage()` or a full exception. Log the exception class and a reason code, because driver and client messages carry values.
-- Hibernate logs the driver's message of a failed statement itself: `org.hibernate.orm.jdbc.error` at WARN from Hibernate ORM 7.0 on (the category is `org.hibernate.engine.jdbc.spi.SqlExceptionHelper` at ERROR in 6.6; check the project's version). Driver text can hold values, so set that category to ERROR or `OFF` in configuration (`quarkus.log.category."org.hibernate.orm.jdbc.error".level`).
+- Hibernate logs the driver's message of a failed statement itself: under a logger category that differs between Hibernate ORM versions (`org.hibernate.orm.jdbc.error` in recent ones, `org.hibernate.engine.jdbc.spi.SqlExceptionHelper` in older ones; check the project's version). Driver text can hold values, so set that category to ERROR or `OFF` in configuration, under the category the project's version uses (for example `quarkus.log.category."org.hibernate.orm.jdbc.error".level`).
 - A response filter that rewrites an already-logged error to another status logs the rewrite.
 - Spans record the exception type only, never its message, and a test fails if an upgrade starts recording messages. A 4xx leaves the span unmarked; spans the service opens set error status from the same `status(kind)` table. Span attributes and MDC values carry no personal data, and no user ids.
 - The OpenTelemetry Java SDK has no public stable switch for this. The `exception.*` attributes come from an `ExceptionAttributeResolver` (`io.opentelemetry.sdk.common.internal`), set on the `SdkTracerProviderBuilder` only through `io.opentelemetry.sdk.trace.internal.SdkTracerProviderUtil.setExceptionAttributeResolver`, a class its Javadoc calls internal, experimental and unstable. Use it from the place that customises the SDK tracer provider only if the test above guards it, and re-check it on every SDK upgrade.
@@ -382,7 +383,7 @@ throw site / constraint -> mapper -> ErrorResponses -> platform body {errorId, e
                          otherwise                     -> platform body unchanged
 ```
 
-Jakarta REST sorts response filters in descending priority order, the reverse of request filters (spec 3.1, section 6.6), so a low priority value runs late. A mapped error response goes through the response filter chain like any other (section 6.7.1), which is what lets the filter see every error.
+Jakarta REST sorts response filters in descending priority order, the reverse of request filters (the Jakarta REST specification, "Priorities"), so a low priority value runs late. A mapped error response goes through the response filter chain like any other ("Server Runtime"), which is what lets the filter see every error.
 
 Sketch of the filter (`EnvelopeAdapter`, `Selection`, `AppReply`, `AppWire` stand for the service's or a shared library's envelope types):
 
@@ -722,4 +723,4 @@ class PricingAdapter implements PricingPort {
 - A retry, a fallback or a cached answer is the use case's decision, made before the exception reaches a mapper.
 - Messages for these keys tell the caller whether to retry (`pricing.unavailable=... Please retry later.`).
 
-Official: Quarkus REST exception mapping, https://quarkus.io/guides/rest#exception-mapping ; Jakarta RESTful Web Services 3.1 specification, https://jakarta.ee/specifications/restful-ws/3.1/jakarta-restful-ws-spec-3.1.html ("Request Matching", 6.6 "Priorities", 6.7.1 "Server Runtime"); `Providers` Javadoc, https://jakarta.ee/specifications/restful-ws/3.1/apidocs/jakarta.ws.rs/jakarta/ws/rs/ext/Providers.html
+Official: Quarkus REST exception mapping, https://quarkus.io/guides/rest#exception-mapping ; Jakarta RESTful Web Services specification and Javadoc, https://jakarta.ee/specifications/restful-ws/ (the version the project uses: "Request Matching", "Priorities", "Server Runtime", `Providers`)

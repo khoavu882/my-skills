@@ -44,12 +44,14 @@ Resources in `src/main/resources/i18n/`: `error_messages.properties` and `valida
 - `application` depends on `domain` and `common`; never on `adapter` or `config`.
 - `adapter.in` reaches only `port.in`; `adapter.out` implements `port.out`.
 - `config` and `common` are shared; the domain uses neither.
+- The application rule covers indirect paths, and a rule covers package cycles, not only direct imports (`references/testing-and-build.md`).
 - Enforce these with an architecture test (ArchUnit). A new service starts with an ArchUnit suite; an existing one extends its own (starter rules: `references/testing-and-build.md`).
 
 ## Domain model
 
 - Aggregates enforce their own invariants: a `create(...)` factory for new state, a `restore(...)` factory for persisted state, moves as methods that check the current state and throw a `DomainException`, and no public setters. Each invariant then lives in one place, and the persistence mapper cannot bypass it.
 - Value objects are records that check their invariant in the compact constructor. Equality is record equality. A failed guard is a defect (500), because the edge already validated the shape.
+- A set of states that means something ("still active", "final") is defined once, as a method or constant of the domain enum, and every layer asks it. The same group written again in a query, a mapper and a service drifts when a state is added.
 - Time: inject a `Clock` produced once in `config/bean`. Only the audit listener stamps created and updated columns. An architecture rule bans `Instant.now()` in persistence and in adapters that hold a `Clock`, so tests can pin the time.
 
 ```java
@@ -81,7 +83,7 @@ JPA entities live in `adapter/out/persistence/entity/`, never in `domain`, so th
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OrderEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
-    @Column(name = "external_id", nullable = false, updatable = false) private UUID externalId;
+    @Column(name = "order_uuid", nullable = false, updatable = false) private UUID orderUuid;
     @Column(name = "customer_id", nullable = false, updatable = false) private long customerId;   // another aggregate, by id
     @Setter @Enumerated(EnumType.STRING) @Column(nullable = false) private OrderStatus status;
     @Version private long version;

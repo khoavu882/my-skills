@@ -25,7 +25,12 @@ The pattern, condensed from a production imperative Quarkus service. `@RequiredT
 | Rule needing stored state (exists, owned, not taken, cursor known) | `get*` / `validate*` in the application service | the kind from `references/lookup-and-query.md` |
 | Domain invariant on a change | aggregate method `validate*` / guard | `DomainException` → translated kind |
 
-Do not validate in the resource with `if` chains. Bind a typed record and annotate it.
+Do not validate in the resource with `if` chains. Bind a typed record and annotate it. One declarative record per request also gives every refusal its `path`: checks written by hand in a resource, mapper or service tend to answer with an empty one.
+
+Order of checks, for the same bad input to answer the same everywhere:
+
+- Check the shape of a command before taking a lock. A command missing a required field that locks a row first is refused only after it has locked the row.
+- A constraint on a method parameter (a header or query value) runs after the body has been read, so it comes later than a request filter. A check that must come first, such as the caller's identity (`references/request-context-and-support.md`), belongs in the filter and nowhere else.
 
 A fixed wire contract (a mobile app envelope with one int code per field, the first invalid field in the contract's order wins, a wrong JSON type answers that field's own code, a malformed optional member is ignored) is still Bean Validation. Do not hand-parse a `JsonNode` with `if` chains for it. Section 10 gives the design: a typed record with `JsonNode` components where the wrong type must answer the field's key, small constraints on `JsonNode`, one validation group per field in a redefined default group sequence, and lenient members converted in the mapper.
 
@@ -37,14 +42,13 @@ Dependency: Bean Validation needs the `io.quarkus:quarkus-hibernate-validator` e
 /** The message template of every constraint: a key <entity>.<field>.invalid of the validation bundles. */
 public final class ValidationKeyConstant {
     public static final String REQUEST_BODY_INVALID = "request.body.invalid";
-    public static final String CUSTOMER_ID_INVALID = "customer.customerId.invalid";
     public static final String ORDER_REFERENCE_INVALID = "order.reference.invalid";
     public static final String ORDER_HISTORY_CURSOR_INVALID = "order_history.cursor.invalid";
 }
 ```
 
 - Every constraint sets `message = ValidationKeyConstant.X`. A default `{jakarta.validation.constraints.NotNull.message}` template is in no bundle and is a defect.
-- `<field>` is the name as the request spells it (camelCase JSON field or query param).
+- `<field>` is the request field name in snake_case (`customerUuid` becomes `customer_uuid`), so a key is spelled like the other keys (`<entity>.<action>`). The `path` of the answer keeps the name the request uses (`customerUuid`).
 - Bundles `i18n/validation_messages{,_en,_vi}.properties`, same key set, strict UTF-8, separate from the error bundles.
 - Placeholders only `{min}`, `{max}`, `{value}`, `{regexp}`, and only those the constraints using that key define. Never `${...}` (Expression Language) and never `${validatedValue}`.
 - When one key serves both a presence check (`@Present`, which has no `max`) and `@Text(max = ...)`, its text cannot use `{max}`. Either write the bound into the text, with a test that it equals the constraint's `max`, or fold presence into the value constraint (`@Text(required = true, max = 64)`).
@@ -53,7 +57,6 @@ public final class ValidationKeyConstant {
 ```properties
 # validation_messages_en.properties
 request.body.invalid=The request body is required.
-customer.customerId.invalid=customerId is required and must be a positive whole number.
 order.reference.invalid=reference is required and must be at most {max} characters.
 ```
 
@@ -108,14 +111,14 @@ public class AppMessageInterpolator implements MessageInterpolator {
 
 ```java
 @GET
-@Path("/{customerId}/order-history")
+@Path("/{customerUuid}/order-history")
 public OrderHistoryPageVM listCustomerOrderHistory(@Valid @BeanParam CustomerPathDTO customer,
-        @Valid @BeanParam OrderHistoryQueryDTO request) {
-    return mapper.toVm(history.getOrderHistory(mapper.toQuery(customer.customerId(), request)));
+        @Valid @BeanParam OrderHistoryListQueryDTO request) {
+    return mapper.toVm(history.getOrderHistory(mapper.toQuery(customer.customerUuid(), request)));
 }
 
 @POST
-public NoteVM addNote(@Valid @NotNull(message = ValidationKeyConstant.REQUEST_BODY_INVALID) NoteDTO body) { ... }
+public NoteDetailVM addNote(@Valid @NotNull(message = ValidationKeyConstant.REQUEST_BODY_INVALID) NoteCreateDTO body) { ... }
 
 @GET
 public OrderLookupVM getOrderByReference(@QueryParam(AppConstant.PARAM_REFERENCE)
@@ -124,17 +127,16 @@ public OrderLookupVM getOrderByReference(@QueryParam(AppConstant.PARAM_REFERENCE
 
 ```java
 public record CustomerPathDTO(
-        @PathParam(AppConstant.PATH_CUSTOMER_ID)
-        @Positive(message = ValidationKeyConstant.CUSTOMER_ID_INVALID)
-        long customerId) {}
+        @PathParam(AppConstant.PATH_CUSTOMER_UUID) UUID customerUuid) {}
 
-public record OrderHistoryQueryDTO(
+public record OrderHistoryListQueryDTO(
         @QueryParam(AppConstant.PARAM_STORE_UUID)
-        @NotNull(message = ValidationKeyConstant.ORDER_HISTORY_STORE_UUID_INVALID) UUID storeUuid,
+        @NotNull(message = ValidationKeyConstant.ORDER_HISTORY_STORE_UUID_INVALID)
+        @Pattern(regexp = AppConstant.UUID_REGEX, message = ValidationKeyConstant.ORDER_HISTORY_STORE_UUID_INVALID) String storeUuid,
         @QueryParam(AppConstant.PARAM_CUSTOMER_CODE)
         @NotBlank(message = ValidationKeyConstant.ORDER_HISTORY_CUSTOMER_CODE_INVALID) String customerCode,
         @QueryParam(AppConstant.PARAM_CURSOR)
-        @Range(min = 1, max = AppConstant.MAX_HISTORY_CURSOR, message = ValidationKeyConstant.ORDER_HISTORY_CURSOR_INVALID) Long cursor,
+        @Size(max = AppConstant.MAX_CURSOR_LENGTH, message = ValidationKeyConstant.ORDER_HISTORY_CURSOR_INVALID) String cursor,
         @QueryParam(AppConstant.PARAM_LIMIT)
         @Min(value = 1, message = ValidationKeyConstant.ORDER_HISTORY_LIMIT_INVALID) Integer limit) {}
 
@@ -144,10 +146,13 @@ public record BulkImportDTO(
 
 - `@Valid` on every `@BeanParam` and body parameter; `@NotNull(message = REQUEST_BODY_INVALID)` on a required body, since a missing body is `null`, not a violation inside it.
 - Cascade into lists with `List<@Valid @NotNull(message = ...) T>`.
-- Typed fields (`UUID`, `long`, `Instant`, `BigDecimal`): a wrong type becomes 400 `system.bad_request` with `path`, without the value.
+- Typed fields of a JSON body (`UUID`, `long`, `Instant`, `BigDecimal`): a wrong type becomes 400 `system.bad_request` with `path`, without the value.
+- A path, query or matrix parameter that cannot be converted to its Java type is answered as a `NotFoundException` (404) by the Jakarta REST specification (parameter conversion), before validation runs; the project's mapper for `WebApplicationException` may still render its own error body, so test what is returned; a header or cookie is answered 400. A matched path segment is never null, so a `UUID` path id needs no `@NotNull` and no validation key: a malformed id is a 404, like an id that names nothing. A query value that must answer 400 binds as `String` with a format constraint (`@Pattern`), like the enum below; the OpenAPI schema must still declare `format: uuid` for it (`@Schema(format = "uuid")`), so a lint on the contract does not rely on the Java type.
 - An enum taken from a query or path param: bind `String` with `@ValidEnumValue`. Quarkus REST answers a failed `@QueryParam` enum conversion with 404, which is wrong for a bad value. A JSON body enum may be typed if a Jackson failure as `system.bad_request` is the contract.
 - Normalize (strip) in the record's compact constructor only when the contract says so; validation sees the stored value.
 - A limit the contract clamps (page size above maximum) is clamped in the application, not refused.
+- A cursor binds as an opaque `String` with a size limit (key `<entity>.cursor.invalid`). Decoding it and looking up its row are the application's: `references/api-design.md`, Lists.
+- Name request and response records by their role (`OrderCreateDTO`, `OrderListQueryDTO`, `OrderDetailVM`) and keep a model per role: `references/api-design.md`. A repository's existing names stay.
 - A stub, mock or second code path that answers the same route reuses that route's request records and validator. A second hand-written rule list drifts from the contract.
 - A body parameter or `@BeanParam` whose type declares constraints but carries no `@Valid` is never checked, and nothing fails. A test over all resources asserts that each such parameter carries `@Valid` (section 9).
 
@@ -249,7 +254,7 @@ public class ConstraintViolationExceptionMapper implements ExceptionMapper<Const
 
 ```json
 {"errorId": "4bf92f3577b34da6a3ce929d0e0e4736",
- "errors": [{"path": "customerCode", "key": "order_history.customerCode.invalid", "message": "customerCode is required."}]}
+ "errors": [{"path": "customerCode", "key": "order_history.customer_code.invalid", "message": "customerCode is required."}]}
 ```
 
 - `path` is the property path after the method and parameter nodes: property names joined with `.`, a list position written `[i]` from `Path.Node.getIndex()` (`items[2].sku`). When the constraint sits on the parameter itself, `path` is the parameter's own name. For a flat record it is the field name. Never cut `toString()` at the first dot: that keeps the parameter name (`body.name`). Cover it with a nested-list test. A service whose wire is frozen keeps the `path` its consumers already see.
@@ -317,7 +322,7 @@ Before changing a line, write characterization tests of the route as it answers 
 
 Bind a typed request record. A component whose wrong JSON type must answer its own key is typed `JsonNode`, so binding never fails on it and a constraint decides. A component whose wrong type may be the generic `system.bad_request` can keep a precise Java type.
 
-Checked with a default Jackson 2.21.5 `ObjectMapper` (a local run, not a doc; re-check in the target with the 10.1 tests, since Quarkus configures its own mapper):
+Checked with a default Jackson `ObjectMapper` of one version (a local run, not a doc; coercion defaults can differ between versions; re-check in the target with the 10.1 tests, since Quarkus configures its own mapper):
 
 | JSON | `JsonNode` component | `String` component |
 |---|---|---|
@@ -330,11 +335,11 @@ Checked with a default Jackson 2.21.5 `ObjectMapper` (a local run, not a doc; re
 
 So "absent" has two spellings on a `JsonNode` component: Java `null` and `NullNode`. `@NotNull` sees only the first; an explicit JSON `null` passes it. A `MissingNode` never comes from binding a record (an absent member is Java `null`); it appears only when code builds the record from `node.path(...)`. Handle all three in one helper, and give a required field `@Present` rather than `@NotNull`. A `String` component accepts a JSON number, so a text field whose contract refuses a number must be `JsonNode` too. Quarkus's default `ObjectMapper` ignores unknown members (Quarkus "Writing JSON REST services" guide, "Jackson"), as the old hand parser did.
 
-Why not plain typed fields with `@Valid`? It is the simpler design and the right one when the contract allows it, but under a fixed wire it changes answers the consumer depends on. With a `Long amount` component and default Jackson settings (2.21, local run): `"150000"` and `150000.0` are coerced and accepted; `"abc"` and `true` fail binding before any constraint runs, so they answer the generic `system.bad_request` instead of the field's key; a JSON number for a `String` field is accepted as text. Bean Validation also reports every violation in no fixed order, so "the first invalid field in the contract's order" needs a group sequence either way. Making Jackson strict (no scalar coercion) does not fix it: binding stops at the first type error in document order, before any value rule, and the setting applies to every route. A service with a fixed wire does not set it unless the owner approves the wire change; a new service decides it once in the one customizer (`references/json-and-config.md`, section 3). If the consumer can accept those changes, agree them with its owner, record the decision, and use plain typed records.
+Why not plain typed fields with `@Valid`? It is the simpler design and the right one when the contract allows it, but under a fixed wire it changes answers the consumer depends on. With a `Long amount` component and default Jackson settings (a local run on one version): `"150000"` and `150000.0` are coerced and accepted; `"abc"` and `true` fail binding before any constraint runs, so they answer the generic `system.bad_request` instead of the field's key; a JSON number for a `String` field is accepted as text. Bean Validation also reports every violation in no fixed order, so "the first invalid field in the contract's order" needs a group sequence either way. Making Jackson strict (no scalar coercion) does not fix it: binding stops at the first type error in document order, before any value rule, and the setting applies to every route. A service with a fixed wire does not set it unless the owner approves the wire change; a new service decides it once in the one customizer (`references/json-and-config.md`, section 3). If the consumer can accept those changes, agree them with its owner, record the decision, and use plain typed records.
 
 ### 10.3 Constraints on `JsonNode` (sketch to adapt)
 
-The names and attributes are sketches, not library APIs. Each is null-tolerant: Java `null`, `NullNode` and `MissingNode` are valid, and `@Present` alone refuses them. Each has `message()` with no default, so a field without its key does not compile. The `JsonNode` methods used (`isNull`, `isMissingNode`, `isIntegralNumber`, `canConvertToLong`, `longValue`, `isTextual`, `textValue`) are Jackson 2 `com.fasterxml.jackson.databind.JsonNode` methods. Recent Quarkus guides show Jackson 3 (`tools.jackson.*` packages), where some node names and accessors changed; check the project's Jackson major before copying.
+The names and attributes are sketches, not library APIs. Each is null-tolerant: Java `null`, `NullNode` and `MissingNode` are valid, and `@Present` alone refuses them. Each has `message()` with no default, so a field without its key does not compile. The `JsonNode` methods used (`isNull`, `isMissingNode`, `isIntegralNumber`, `canConvertToLong`, `longValue`, `isTextual`, `textValue`) are methods of Jackson's `JsonNode`. Package names and some accessors differ between Jackson major versions; check the project's before copying.
 
 ```java
 // Sketch. One annotation per rule; all share this shape.
@@ -482,7 +487,7 @@ public record PaymentRequest(/* components with groups = ReferenceId.class, ... 
 ```
 
 - The provider can be called with a `null` object; the reference example guards for it.
-- Signature: the reference example overrides `getValidationGroups(Class<?>, T)`. In `hibernate-validator-9.1.0.Final.jar` both `getValidationGroups(Class<?>, T)` and `getValidationGroups(T)` are default methods. Older releases may declare only `getValidationGroups(T)`; override the one the project's version declares (verify with `javap` or its Javadoc).
+- Signature: the reference example overrides `getValidationGroups(Class<?>, T)`. Releases differ in which of `getValidationGroups(Class<?>, T)` and `getValidationGroups(T)` the interface declares and which is a default method; override the one the Hibernate Validator jar the project uses declares (verify with `javap` or its Javadoc).
 - "Members after an absent one are ignored": leave the later groups out of the list when the earlier member is absent.
 - When a request's required members depend on a type member (`commandType`, `paymentMethod`), use one validation group per type and let the provider add that type's group after the common ones. Each member then answers its own key and path; not `if (x == null) throw new BadRequestException(...)` in each handler.
 
@@ -536,7 +541,7 @@ constraint key (validation bundle) -> ConstraintViolationExceptionMapper -> plat
                                        -> AppEnvelopeFilter: errors[0].key -> code table -> {success:false, code, readableCode}
 ```
 
-- Field rules use validation keys `<entity>.<field>.invalid` in `ValidationKeyConstant` and the `validation_messages*` bundles. When migrating, keep the key strings the wire already maps (legacy field keys often already have this form, such as `quote.amount.invalid`), move them out of `ErrorsEnum` and the error bundles, and delete `InvalidFieldException` once no throw site is left.
+- Field rules use validation keys `<entity>.<field>.invalid` (field in snake_case) in `ValidationKeyConstant` and the `validation_messages*` bundles. When migrating, keep the key strings the wire already maps (legacy field keys often already have this form, such as `quote.amount.invalid`), move them out of `ErrorsEnum` and the error bundles, and delete `InvalidFieldException` once no throw site is left.
 - The filter's code table is keyed by the key string, so one table covers validation keys and catalogue keys (`references/error-handling.md`, section 9).
 - No mapper, resource or validator knows an int code.
 

@@ -20,7 +20,7 @@ For services that publish or consume Kafka records or run scheduled work. Check 
 
 ## Outbox
 
-- The event is appended in the same transaction as the state change: a `@Transactional(MANDATORY)` append, a unique `event_id`.
+- The event is appended in the same transaction as the state change: a `@Transactional(MANDATORY)` append, a unique `event_id`. The event id comes from the public-id generator bean (`references/api-design.md`, Generating public ids).
 - A relay claims due rows with `FOR UPDATE SKIP LOCKED` in its own short transaction, publishes outside that transaction, then marks the rows sent. A claim expires after longer than the publish timeout.
 - A replay keeps the original event id.
 - Delivery is at-least-once. A polling relay does not keep commit order across concurrent transactions.

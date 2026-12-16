@@ -19,6 +19,8 @@ What a Quarkus service tests, how the test source sets are named, and what the b
 | `intTest` | `@QuarkusTest` against local services | the repo's integration task |
 | `e2eTest` | tests against a running stack | the repo's end-to-end task |
 
+A task does what its name and README say. Give each kind of test its own task and its own resources: a task described as running on mocks must not stop shared containers or write to a shared local database.
+
 Do not name a custom source set `integrationTest`. The Quarkus Gradle plugin creates `src/integrationTest` and the `quarkusIntTest` task for `@QuarkusIntegrationTest`, which tests the built artifact and does not work in the same phase as `@QuarkusTest`.
 
 ## Required test kinds
@@ -26,6 +28,8 @@ Do not name a custom source set `integrationTest`. The Quarkus Gradle plugin cre
 - **Refused start.** One test per required setting, on the packaged application: non-zero exit, the setting's name in the log.
 - **Stub-server matrix** for every outbound adapter: error status, an answer slower than the deadline, a refused connection, an unreadable body, an interrupt, each success status the contract rejects. Faults are injected at HTTP level, not by a mock that throws.
 - **Concurrent claim** for every `SKIP LOCKED` query: one transaction holds the row, and a second claim returns at once without it.
+- **Races on a real database**, in pairs that can really meet: two writers of the same row, such as a reserve that replaces a hold and the confirm of the old hold. Hold one transaction open, run the other, and assert the outcome of each order. A mock cannot show a race.
+- **Temporary code** (a flag, a compatibility shim, a migration helper) has a removal list in the repository, and a test fails when something on the list is still present after its date or condition. A list in a document alone goes out of date.
 - **Statement count and plan** for each hot read (`references/lookup-and-query.md`).
 - **Stored-contract drift:** a test that fails when a stored JSON shape or enum value changes.
 - **Bodies:** missing, not JSON, malformed, wrong type, and an unknown route, method or media type, per version of Quarkus in use. Assert what the service answers; do not assume a framework default.
@@ -35,8 +39,9 @@ Do not name a custom source set `integrationTest`. The Quarkus Gradle plugin cre
 A new service starts with an ArchUnit suite; an existing one extends its own. Starter rules:
 
 - the domain depends only on the domain, `java..` and `lombok..` (an allow-list);
-- the application imports no REST, JSON, persistence or broker API, and no `jakarta.ws.rs`;
-- inbound adapters use only `port.in`, outbound adapters only `port.out`, and adapters do not depend on each other;
+- feature packages are free of cycles (`slices().matching("..<base>.(*)..").should().beFreeOfCycles()`);
+- the application imports no REST, JSON, persistence or broker API, and no `jakarta.ws.rs`, checked through indirect paths as well: a rule on direct dependencies alone passes an application class that reaches a framework type through a helper in `common` (`noClasses().that().resideInAPackage("..application..").should().transitivelyDependOnClassesThat().resideInAnyPackage("jakarta.ws.rs..", ...)` is one way; check its coverage in the project's ArchUnit version, and prove the rule fails on a bad class);
+- inbound adapters use only `port.in`, outbound adapters only `port.out`, and adapters do not depend on each other (a transitive form of this rule also fails on a correct layout when an inbound adapter reaches an outbound one only through a `config/bean` producer, so keep this one on direct dependencies, or exclude `config` by hand and prove the rule on a bad class);
 - no field injection;
 - producers only in `config/bean`, `@ConfigMapping` only in `config/properties`;
 - entities define no equality or text and map no association;

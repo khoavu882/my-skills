@@ -78,9 +78,10 @@ public class HttpFilters implements ContainerRequestFilter, ContainerResponseFil
 ```
 
 - With no `Accept-Language` header, `getAcceptableLanguages()` returns a single wildcard locale with language `"*"` (`HttpHeaders` Javadoc), which names no supported language, so the default stands.
-- The fallback trace id is used only while no span is current (section 2).
+- The fallback trace id is used only while no span is current (section 2). It is a plain `UUID.randomUUID()`: it is not a public id, so the generator-bean rule of `references/api-design.md` does not apply to it.
 - Set the caller's correlation id in this pre-matching filter and remove it in the response filter; its rules (MDC only, never the `errorId`) are in `references/error-handling.md` section 8.
 - Read the trace id only through the one `TraceContext` helper (section 2), which checks `SpanContext.isValid()`.
+- Who is calling is settled here, once: presence, format and length of the caller id header, answered with one catalogue key. When presence is checked in the filter, length by annotations on some resource methods and format in services, routes answer differently for the same bad header. Add one test that every route declares its caller type, so a new route cannot skip the check. Constraint order relative to the filter: `references/validation-and-mapstruct.md` section 1.
 
 ## 2. Context beans
 
@@ -314,4 +315,4 @@ public final class SanitizedCause extends Throwable {
 - A caller header as `errorId`, with a literal fallback.
 - A status rewrite that is not logged.
 
-Official: `ContainerRequestContext` Javadoc, https://jakarta.ee/specifications/restful-ws/3.1/apidocs/jakarta.ws.rs/jakarta/ws/rs/container/ContainerRequestContext.html ; `HttpHeaders` Javadoc, https://jakarta.ee/specifications/restful-ws/3.1/apidocs/jakarta.ws.rs/jakarta/ws/rs/core/HttpHeaders.html
+Official: `ContainerRequestContext` and `HttpHeaders` Javadoc, from https://jakarta.ee/specifications/restful-ws/ (the version the project uses)

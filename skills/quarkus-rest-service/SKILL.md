@@ -1,6 +1,6 @@
 ---
 name: quarkus-rest-service
-description: "Build, change, or review Quarkus REST services: endpoints, application/use-case structure, entities and transactions, persistence queries and find/get/validate lookups, the error catalogue and exception mappers, message bundles, Bean Validation, mapping, Kafka/outbox and scheduled jobs, cache, configuration, REST client timeouts and upstream client errors, legacy app envelopes, and tests. Use whenever a request involves Quarkus REST resources, request validation, exception mapping, i18n error messages, an app wire contract with fixed error codes, moving an existing service's error handling or validation onto a cleaner pattern without breaking consumers, or a Quarkus build/test workflow, even if the user does not name the pattern."
+description: "Build, change, or review Quarkus REST services: endpoints, application/use-case structure, entities and transactions, persistence queries and find/get/validate lookups, the error catalogue and exception mappers, message bundles, Bean Validation, mapping, Kafka/outbox and scheduled jobs, cache, configuration, REST client timeouts and upstream client errors, legacy app envelopes, API design (resource paths, request and response models, paging, idempotent create, compatibility), and tests. Use whenever a request involves Quarkus REST resources, request validation, exception mapping, i18n error messages, an app wire contract with fixed error codes, moving an existing service's error handling or validation onto a cleaner pattern without breaking consumers, or a Quarkus build/test workflow, even if the user does not name the pattern."
 ---
 
 # Quarkus REST service
@@ -67,15 +67,16 @@ Details and code: `references/error-handling.md`; request filter and helpers: `r
 Details and code: `references/validation-and-mapstruct.md`. Needs the `quarkus-hibernate-validator` extension; with it Quarkus REST validates `@Valid` parameters, and the `ConstraintViolationExceptionMapper` replaces Quarkus's default violation report.
 
 - **Shape at the edge, state in the service.** Bean Validation checks what the request alone shows (present, size, range, format, enum name). Anything that needs stored state is a `validate*`/`get*` that throws a catalogue error.
-- **Every constraint names its key**: `message = ValidationKeyConstant.X`, keys `<entity>.<field>.invalid` in `i18n/validation_messages*`, never also in the error bundles.
+- **Every constraint names its key**: `message = ValidationKeyConstant.X`, keys `<entity>.<field>.invalid` (field in snake_case) in `i18n/validation_messages*`, never also in the error bundles.
 - **One `AppMessageInterpolator` CDI bean**, filling only `{min}`, `{max}`, `{value}`, `{regexp}`; no `${...}` expressions, never the rejected value.
 - **Bind typed, validate declaratively.** `@BeanParam` records with `@Valid`; bodies as `@Valid @NotNull(message = REQUEST_BODY_INVALID)` records; typed fields so a wrong type answers `system.bad_request` with `path`.
 - **Fixed wire contracts stay Bean Validation.** When a consumer wants one code per field, the first invalid field in the contract's order, and a wrong type answered with the field's own key: type those components `JsonNode` with small null-tolerant constraints (`@WholeNumber`, `@Text`, `@EnumName`, `@UuidText`, `@Present` for required); one group per field in a `@GroupSequence` on the record; `@GroupSequenceProvider` for conditional rules; lenient members converted in the mapper; an absent body validated as an empty record. No hand-parsing with `if` chains. Freeze the wire with characterization tests first.
 - **Violation answer**: 400, one entry per violation, `path` = property path after the method and parameter nodes with `[i]` for list positions (`items[2].sku`), `key` = template, `message` = interpolated, sorted.
 - **Non-request input** (vendor answers, messages) is validated with the injected `Validator` at that adapter, not with `@Valid` on service methods (Quarkus answers those as 5xx). Config is validated by keyed constraints on the `@ConfigMapping`, checked at start, never by hand in a start-up bean.
 
-## Messages, cache, configuration, outbound calls
+## API design, messages, cache, configuration, outbound calls
 
+- **API design** (`references/api-design.md`; load it for a new resource or operation, new request and response models, or a published-contract change): paths and actions, `<entity>Uuid` as the public id with `id` internal, one model per role, explicit partial update, opaque cursors, idempotent create, additive compatibility. The target repository's contract wins.
 - **Kafka and jobs** (`references/messaging-and-jobs.md`): an outbox for events that must not be lost; consumers idempotent on the event id, every path acks or nacks, an explicit failure strategy; jobs are thin adapters that claim work in the database.
 - **Cache** (`references/cache.md`): an optional typed port with hit, miss and unavailable; TTL on every cache; never money, holds or limit counters.
 - **Configuration** (`references/configuration.md`): `@ConfigMapping` is the one API, defaults only in `@WithDefault`, `${VAR}` without default in prod, secrets typed `Secret<T>`.
@@ -115,6 +116,7 @@ Apply unless the target repository or the user says otherwise: focused diffs, no
 - `references/migration.md`: the six-step move of an existing service, wire frozen.
 - `references/lookup-and-query.md`: find/get/validate, typed queries, repository adapters, transactions, claims, lists, schema and pool, the throw table.
 - `references/class-structure.md`: hexagonal layout, domain model, entities, and where each type lives.
+- `references/api-design.md`: resources and methods, public and internal ids, models by role, partial update, lists and cursors, idempotent create, actions, compatibility.
 - `references/configuration.md`: defaults, profiles, secrets, validated mappings.
 - `references/json-and-config.md`: the one mapper, Instant format, JSON columns, golden tests, the config package rule, telemetry.
 - `references/messaging-and-jobs.md`: outbox, consumers, dead letters, scheduled jobs.
