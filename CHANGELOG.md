@@ -5,6 +5,10 @@ All notable changes are listed here. The version is the same in every manifest
 `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`); `node scripts/validate.mjs`
 fails when they differ or when the current version has no heading below.
 
+## 0.3.4
+
+- `quarkus-rest-service`: added an API design reference (public ids and naming, request and response models, partial update, lists with an opaque cursor, idempotency keys, state-changing actions, errors and validation keys, events, versioning and contract checks, UUID v7 from one generator); merged lessons into the existing references (checks before the resource, error and log levels, stored data that breaks domain rules, tests and structure rules, renames); removed version numbers from the existing text in favour of "check the project's version"; added an eval case and adjusted three.
+
 ## 0.3.3
 
 - `quarkus-rest-service`: added outbound-client guidance (the default mapper and a status check for narrow contracts, mapper chain and priority, connection settings, connect plus read timeout versus a whole-call deadline, fault-tolerance defaults, blocking versus Uni, byte-identical bodies, span and metric URL check, startup with a missing URL, programmatic client, client testing options, traffic logging, when the JDK client fits); the skill text no longer pins a specific Quarkus version and tells the reader to check the project's own version; added an eval case.
