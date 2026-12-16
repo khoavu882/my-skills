@@ -217,7 +217,7 @@ Write the generated document to a file at build time (`quarkus.smallrye-openapi.
 
 ## Events
 
-Carry the public id, the new state and the facts consumers act on, not the whole resource. Adding a field later is cheap; removing one is a breaking change. A consumer that needs the latest state reads it from the API. The compatibility table applies to the payload. If events or responses carry a schema-version header, decide when it is raised and document it.
+Carry the public id, the new state and the facts consumers act on, not the whole resource. Adding a field later is cheap; removing one is a breaking change. A consumer that needs the latest state reads it from the API. The compatibility table applies to the payload. A schema-version header goes up only for a breaking change, together with the event's own version (topic or type version) when it has one; adding an optional field changes neither.
 
 ## Avoid
 
