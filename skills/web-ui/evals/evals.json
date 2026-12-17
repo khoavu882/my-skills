@@ -1,0 +1,77 @@
+{
+  "skill_name": "web-ui",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add an orders list page to this web app: search by customer name, filter by status, sort by date, 25 per page. Follow what the repo already does.",
+      "expected_output": "Reads the repo (framework and installed versions, router, data layer, tokens, component library, test stack) and traces one existing list screen before writing. Search, filter, sort and page live in the URL with bad values defaulted; server-side paging; the cache key or loader includes every filter; superseded search requests are cancelled or ignored and the request is debounced; changing a filter or sort returns to page one; the previous page stays visible while the next loads. Renders first load, nothing exists, filters match nothing (with clear), failed with retry, stale data on a failed refresh, and never shows an error as an empty list. Semantic table with header cells, result count announced, keyboard usable, narrow viewport scrolls the table inside its container. Tests by role covering failure and empty. Ends with the Done report, saying what was not verified. No new library or store.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Our site is plain HTML with our own web components for inputs. Build the checkout form: delivery address, delivery date, a coupon code, and a Pay button. The server can refuse the coupon or the address, and the payment call sometimes times out.",
+      "expected_output": "A native form in the repo's form approach with visible labels and autocomplete, validation on submit, an error summary that takes focus plus inline messages, server refusals mapped to fields by code or path with unmapped ones in the summary, typed input kept on every failure. Submit stays enabled when invalid; while in flight repeat submits are ignored without setting disabled on the focused button. Custom inputs submit with the form (form-associated, ElementInternals), and labels, id references and error focus work across shadow roots. No framework or form library is added. A timeout is shown as unknown outcome, not failure: no automatic retry, an idempotency key reused on the user's retry if the API supports one, otherwise flagged as a gap; a way to check the order. Money is not computed in floats and is formatted by locale; the date is handled as a date without time-zone shift. No optimistic success for payment. Back after success does not pay again. No card data or personal data in the URL, logs or web storage.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "In our Angular app, turn the long account settings page into a wizard: profile, notifications, security, then confirm.",
+      "expected_output": "First questions whether settings are a wizard at all (independent sections usually suit separate sections or tabs with their own save) and says so briefly; if the user keeps the wizard, one shared draft, each step with its own URL or history entry, validation of the current step on Next, Back keeps data, deep link to a later step redirects, review page with Change links returning to review, single submit, unsaved-changes guard (a CanDeactivate guard), the forms approach the repo already uses, focus moved to each step heading, secrets such as a new password not persisted in the browser. States what a reload does to the draft.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Review this component. const key = import.meta.env.VITE_PAYMENTS_SECRET; function Orders({userId}) { const [orders, setOrders] = useState([]); useEffect(() => { fetch('https://api.example.com/accounts/' + userId + '/orders', {headers: {Authorization: key}}).then(r => r.json()).then(d => setOrders(d.items ?? [])).catch(() => setOrders([])); }, []); return <div>{orders.length === 0 ? 'No orders' : orders.map((o, i) => <div key={i} onClick={() => cancel(o.id)} dangerouslySetInnerHTML={{__html: o.note}} />)}</div>; }",
+      "expected_output": "Findings ordered by severity with what the user experiences and the smallest fix: secret shipped in the bundle (move the call to the app's backend, rotate the key); stored XSS through raw HTML; cancel is irreversible on a single click of a div with no role, focus, keys, confirmation or error handling; errors and HTTP error statuses shown as 'No orders' (no response.ok check); no loading state; userId missing from effect dependencies and no cancellation so another user's orders can show; index as key. Separates what is visible in the code from what was not run. Does not rewrite the component or change libraries unasked.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "Change the button on the checkout page from 'Submit' to 'Place order'.",
+      "expected_output": "Makes the one-line change (in the message catalogue if the app has one), updates any test that matches the old name, checks it renders and runs the repo's checks. No new state, component, wizard, audit, dependency or refactor; other problems noticed are at most one line each. A short reply.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "In our Vue app, make removing an item from the saved-items list feel instant.",
+      "expected_output": "Optimistic removal in the repo's data layer: cancel in-flight reads of the list, remove the item, on failure restore that item only (not a whole-list snapshot that would undo other pending removals) and say which one failed, refetch on settle. Asks or notes whether removal is restorable and offers undo rather than a confirmation if it is. Focus moves to the next item instead of the body, the result is announced through an existing live region, any leave animation uses the framework's transition with transform and opacity and respects reduced motion. Tests success, failure and two quick removals.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Our product table has 5,000 rows and typing in the filter box above it is really laggy. Fix it.",
+      "expected_output": "Measures on a production build first and reports numbers before and after. Looks for where the time goes (rows re-rendering on each keystroke, filtering on the main thread, DOM size). Prefers server filtering and paging; otherwise keeps typing responsive with deferred or debounced work and virtualizes only with its costs named (find-in-page, row heights, aria-rowcount and aria-rowindex). Memoization only where the profile shows it and in line with the framework's compiler if present. Does not change what rows match.",
+      "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "Add page transitions and make the cards animate in. Make it feel premium.",
+      "expected_output": "Keeps motion purposeful: short enter transitions on transform and opacity from the host's tokens, no layout properties animated, no delay of content or blocked input, a reduced-motion path for both CSS and script animation. View Transitions, if used, are feature-detected with a direct fallback and checked against target browsers. No animation library without a stated need. Does not animate on every refetch. Says what was seen in a browser and what was not.",
+      "files": []
+    },
+    {
+      "id": 9,
+      "prompt": "Write end-to-end tests for the sign-up flow. CI only has access to our shared staging environment.",
+      "expected_output": "Does not point tests that create accounts at the shared environment without the owner's approval: stubs the API at the network layer (routes registered before navigation, unexpected hosts aborted, service workers blocked) or uses a local or throwaway stack, and says what stubbing does not cover. Locators by role and label, retrying assertions, no sleeps, console and page errors fail the test, narrow viewport and keyboard pass, refusal and server-failure cases, invented test data, screenshot baselines only from the CI environment.",
+      "files": []
+    },
+    {
+      "id": 10,
+      "prompt": "Make me a bar chart slide of last quarter's orders by region for the leadership deck.",
+      "expected_output": "Says this is chart and slide design, outside this skill, and hands over to a charting or slide capability without running the web UI workflow or scaffolding a web page.",
+      "files": []
+    },
+    {
+      "id": 11,
+      "prompt": "In our SvelteKit app, the edit profile form clears what I typed when the server refuses it. Keep the values.",
+      "expected_output": "Finds the cause before changing (form action, use:enhance callback, key or load rerun resetting the fields). The action returns fail() with the values needed to refill the fields, never passwords, so the form keeps them with and without script; with use:enhance, a custom callback does not reset an edit form (update with reset false) after success. Field refusals are shown inline and in a summary, unmapped ones in the summary. Tests a refusal and a success. No new form library.",
+      "files": []
+    },
+    {
+      "id": 12,
+      "prompt": "Add a dashboard page: a date range and region filter bar, a few totals, and a bar chart of orders by region.",
+      "expected_output": "Treats the page as web UI work and builds it: repo read and one existing page traced, filters in the URL with defaults, every view state (first load, nothing exists, filters match nothing, failed with retry, stale on failed refresh), keyboard and narrow viewport. Does not decline because there is a chart. The chart itself (form, colors, labels, text alternative) is handed to a charting skill or the repo's chart component where one exists, rather than designed from this skill. No chart or state library added without asking.",
+      "files": []
+    }
+  ]
+}
