@@ -5,6 +5,10 @@ All notable changes are listed here. The version is the same in every manifest
 `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`); `node scripts/validate.mjs`
 fails when they differ or when the current version has no heading below.
 
+## 0.4.0
+
+- Added the `web-ui` skill: build, change or review web user interfaces in the framework the repository already uses (view states, state placement, words on screen, a done checklist), with references for data, forms, visual and motion, accessibility, performance, testing, security, React, Vue, Svelte and Angular, and eval cases.
+
 ## 0.3.4
 
 - `quarkus-rest-service`: added an API design reference (public ids and naming, request and response models, partial update, lists with an opaque cursor, idempotency keys, state-changing actions, errors and validation keys, events, versioning and contract checks, UUID v7 from one generator); merged lessons into the existing references (checks before the resource, error and log levels, stored data that breaks domain rules, tests and structure rules, renames); removed version numbers from the existing text in favour of "check the project's version"; added an eval case and adjusted three; the schema-version header rises only for a breaking change, together with the event's version.

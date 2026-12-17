@@ -1,7 +1,7 @@
 {
   "name": "my-skills",
   "displayName": "My Skills",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "A personal collection of agent skills for engineering work, installable in Claude Code, Codex CLI and Antigravity.",
   "author": {
     "name": "Khoa Vu Dang",
